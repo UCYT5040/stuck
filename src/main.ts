@@ -11,7 +11,7 @@ const resize = () => {
 window.addEventListener("resize", resize);
 resize();
 
-const pixelsPerRotation = 64;
+const pixelsPerRotation = 128;
 
 function move(sprite: Sprite, amount: number, angleOffset = 0) {
   sprite.rotation += angleOffset * (amount / pixelsPerRotation);
@@ -20,27 +20,37 @@ function move(sprite: Sprite, amount: number, angleOffset = 0) {
   sprite.y += Math.sin(angle) * amount;
 }
 
+const maxVelocity = 1000;
+
 async function main() {
   const [carImage] = (await load(carImageURL)) as HTMLImageElement[];
 
   const car = Sprite({
     x: 100,
     y: 100,
+    car_velocity: 0, // Do not use `velocity` because kontra types that as a Vector2
     rotation: 0,
     width: 32,
     height: 32,
+    scaleX: 2,
+    scaleY: 2,
     image: carImage,
     anchor: { x: 0.5, y: 0.5 },
     update(this: Sprite, dt = 1 / 60) {
-      const speed = 180;
+      const speed = 280;
       let angleOffset = 0;
       if (keyPressed("arrowright") || keyPressed("d")) angleOffset = 1;
       if (keyPressed("arrowleft") || keyPressed("a")) angleOffset = -1;
       if (keyPressed("arrowdown") || keyPressed("s"))
-        move(this, -speed * dt, angleOffset);
-
+        this.car_velocity -= speed * dt;
       if (keyPressed("arrowup") || keyPressed("w"))
-        move(this, speed * dt, angleOffset);
+        this.car_velocity += speed * dt;
+      this.car_velocity *= Math.pow(0.25, dt); // friction
+      this.car_velocity = Math.max(
+        -maxVelocity,
+        Math.min(maxVelocity, this.car_velocity),
+      );
+      move(this, this.car_velocity * dt, angleOffset);
     },
   });
 
@@ -49,6 +59,7 @@ async function main() {
       car.update(dt);
     },
     render() {
+      this.context!.imageSmoothingEnabled = false;
       car.render();
     },
   });
