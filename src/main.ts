@@ -11,7 +11,10 @@ const resize = () => {
 window.addEventListener("resize", resize);
 resize();
 
-function move(sprite: Sprite, amount: number) {
+const pixelsPerRotation = 64;
+
+function move(sprite: Sprite, amount: number, angleOffset = 0) {
+  sprite.rotation += angleOffset * (amount / pixelsPerRotation);
   const angle = sprite.rotation - Math.PI / 2;
   sprite.x += Math.cos(angle) * amount;
   sprite.y += Math.sin(angle) * amount;
@@ -29,15 +32,15 @@ async function main() {
     image: carImage,
     anchor: { x: 0.5, y: 0.5 },
     update(this: Sprite, dt = 1 / 60) {
-      const speed = 240;
-      const rotationSpeed = 3;
-      if (keyPressed("arrowright") || keyPressed("d"))
-        this.rotation += rotationSpeed * dt;
-      if (keyPressed("arrowleft") || keyPressed("a"))
-        this.rotation -= rotationSpeed * dt;
-      if (keyPressed("arrowdown") || keyPressed("s")) move(this, -speed * dt);
+      const speed = 180;
+      let angleOffset = 0;
+      if (keyPressed("arrowright") || keyPressed("d")) angleOffset = 1;
+      if (keyPressed("arrowleft") || keyPressed("a")) angleOffset = -1;
+      if (keyPressed("arrowdown") || keyPressed("s"))
+        move(this, -speed * dt, angleOffset);
 
-      if (keyPressed("arrowup") || keyPressed("w")) move(this, speed * dt);
+      if (keyPressed("arrowup") || keyPressed("w"))
+        move(this, speed * dt, angleOffset);
     },
   });
 
