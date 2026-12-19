@@ -74,6 +74,12 @@ async function main() {
         Math.min(maxVelocity, this.car_velocity),
       );
       move(this, this.car_velocity * dt, angleOffset);
+
+      // Slightly rotate the car towards the nearest increment of 15 degrees
+      const nearest15 =
+        Math.round(this.rotation / (Math.PI / 12)) * (Math.PI / 12);
+      const rotationDiff = nearest15 - this.rotation;
+      this.rotation += rotationDiff * Math.min(1, dt * 5);
     },
   });
 
