@@ -35,7 +35,7 @@ window.addEventListener("resize", resize);
 resize();
 
 const pixelsPerRotation = 128;
-const rotationIncrement = Math.PI / 12;
+const rotationIncrement = Math.PI / 36;
 
 function move(sprite: Sprite, amount: number, angleOffset = 0) {
   sprite.car_rotation += angleOffset * (amount / pixelsPerRotation);
@@ -60,7 +60,7 @@ async function main() {
     scaleX: 2,
     scaleY: 2,
     image: carImage,
-    anchor: { x: 0.5, y: 0.5 },
+    anchor: { x: 0.5, y: 0.75 },
     update(this: Sprite, dt = 1 / 60) {
       const speed = 280;
       let angleOffset = 0;
@@ -77,14 +77,14 @@ async function main() {
       );
       move(this, this.car_velocity * dt, angleOffset);
 
-      // Decouple visual rotation (snapped to 15deg) from functional rotation
-      const nearest15 =
+      // Decouple visual rotation (snapped to 5deg) from functional rotation
+      const nearest5 =
         Math.round(this.car_rotation / rotationIncrement) * rotationIncrement;
       if (angleOffset === 0) {
-        const rotationDiff = nearest15 - this.car_rotation;
+        const rotationDiff = nearest5 - this.car_rotation;
         this.car_rotation += rotationDiff * Math.min(1, dt * 5);
       }
-      this.rotation = nearest15;
+      this.rotation = nearest5;
     },
   });
 
