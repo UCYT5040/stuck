@@ -35,10 +35,11 @@ window.addEventListener("resize", resize);
 resize();
 
 const pixelsPerRotation = 128;
+const rotationIncrement = Math.PI / 12;
 
 function move(sprite: Sprite, amount: number, angleOffset = 0) {
-  sprite.rotation += angleOffset * (amount / pixelsPerRotation);
-  const angle = sprite.rotation - Math.PI / 2;
+  sprite.car_rotation += angleOffset * (amount / pixelsPerRotation);
+  const angle = sprite.car_rotation - Math.PI / 2;
   sprite.x += Math.cos(angle) * amount;
   sprite.y += Math.sin(angle) * amount;
 }
@@ -52,6 +53,7 @@ async function main() {
     x: 100,
     y: 100,
     car_velocity: 0, // Do not use `velocity` because kontra types that as a Vector2
+    car_rotation: 0,
     rotation: 0,
     width: 32,
     height: 32,
@@ -75,11 +77,14 @@ async function main() {
       );
       move(this, this.car_velocity * dt, angleOffset);
 
-      // Slightly rotate the car towards the nearest increment of 15 degrees
+      // Decouple visual rotation (snapped to 15deg) from functional rotation
       const nearest15 =
-        Math.round(this.rotation / (Math.PI / 12)) * (Math.PI / 12);
-      const rotationDiff = nearest15 - this.rotation;
-      this.rotation += rotationDiff * Math.min(1, dt * 5);
+        Math.round(this.car_rotation / rotationIncrement) * rotationIncrement;
+      if (angleOffset === 0) {
+        const rotationDiff = nearest15 - this.car_rotation;
+        this.car_rotation += rotationDiff * Math.min(1, dt * 5);
+      }
+      this.rotation = nearest15;
     },
   });
 
