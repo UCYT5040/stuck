@@ -1,30 +1,31 @@
-import { GameObject, GameObjectClass } from "kontra";
+import { GameObjectClass } from "kontra";
+import type { GameObject } from "kontra";
+import { PixelSurface, parseColor, smoothstep } from "./pixel";
+import type { RGBA } from "./pixel";
+import { hash2D, hashSeed } from "./random";
 
+const pixelSize = 2;
 const laneWidth = 64;
 const chunkSize = 512;
+const laneArtWidth = laneWidth / pixelSize;
+const chunkArtHeight = chunkSize / pixelSize;
+const cachePaddingChunks = 4;
+const dashArtLength = 4;
+const gapArtLength = 4;
 
-function drawMerge(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  fromLeft: boolean,
-) {
-  // Up to 75% is regular road, with the remaining 25% physically merging
-  ctx.fillStyle = "#444";
-  ctx.beginPath();
-  if (fromLeft) {
-    ctx.moveTo(x, y + chunkSize + 1);
-    ctx.lineTo(x + laneWidth + 1, y + chunkSize + 1);
-    ctx.lineTo(x + laneWidth + 1, y);
-    ctx.lineTo(x, y + chunkSize * 0.25);
-  } else {
-    ctx.moveTo(x - 1, y + chunkSize + 1);
-    ctx.lineTo(x + laneWidth, y + chunkSize + 1);
-    ctx.lineTo(x + laneWidth, y + chunkSize * 0.25);
-    ctx.lineTo(x - 1, y);
-  }
-  ctx.closePath();
-  ctx.fill();
+const asphaltPalette: readonly RGBA[] = [
+  parseColor("#3b3b3b"),
+  parseColor("#404040"),
+  parseColor("#444444"),
+  parseColor("#444444"),
+  parseColor("#484848"),
+  parseColor("#4d4d4d"),
+];
+const lineColor: RGBA = parseColor("#ffffff");
+
+interface CachedChunk {
+  surface: PixelSurface;
+  worldX: number;
 }
 
 export class Road extends GameObjectClass {
@@ -35,8 +36,15 @@ export class Road extends GameObjectClass {
     fromLeft: boolean;
   }[];
   camera?: GameObject;
+  private seed: number;
+  private chunkCache: Map<number, CachedChunk>;
 
-  constructor(leftLanes: number, rightLanes: number, camera?: GameObject) {
+  constructor(
+    leftLanes: number,
+    rightLanes: number,
+    camera?: GameObject,
+    seed: number | string = "road",
+  ) {
     super({ x: 0, y: 0 });
     this.leftLanes = leftLanes;
     this.rightLanes = rightLanes;
@@ -45,42 +53,106 @@ export class Road extends GameObjectClass {
       { chunk: 4, fromLeft: false },
     ];
     this.camera = camera;
+    this.seed = hashSeed(seed);
+    this.chunkCache = new Map();
   }
 
-  private drawChunk(
-    ctx: CanvasRenderingContext2D,
+  clearCache(): void {
+    this.chunkCache.clear();
+  }
+
+  private getAsphaltColor(worldArtX: number, worldArtY: number): RGBA {
+    const idx = Math.floor(
+      hash2D(this.seed, worldArtX, worldArtY) * asphaltPalette.length,
+    );
+    return asphaltPalette[idx];
+  }
+
+  private buildChunk(
     chunk: number,
     leftLanes: number,
     rightLanes: number,
-    mergeLeft?: boolean,
-    mergeRight?: boolean,
-  ) {
-    const y = -(chunk + 1) * chunkSize;
-    ctx.fillStyle = "#444";
-    ctx.fillRect(
-      -leftLanes * laneWidth,
-      y,
-      (leftLanes + rightLanes) * laneWidth,
-      chunkSize + 1,
-    );
+    mergeLeft: boolean,
+    mergeRight: boolean,
+  ): CachedChunk {
+    const totalLeftLanes = leftLanes + (mergeLeft ? 1 : 0);
+    const totalRightLanes = rightLanes + (mergeRight ? 1 : 0);
+    const surfaceWidth = (totalLeftLanes + totalRightLanes) * laneArtWidth;
+    const surfaceHeight = chunkArtHeight + 1;
+    const originArtX = -totalLeftLanes * laneArtWidth;
+    const originArtY = -(chunk + 1) * chunkArtHeight;
+    const mergeEndY = Math.round(chunkArtHeight * 0.5);
 
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
+    const surface = new PixelSurface(surfaceWidth, surfaceHeight);
+
+    for (let localY = 0; localY < surfaceHeight; localY++) {
+      let leftEdge = 0;
+      let rightEdge = surfaceWidth - 1;
+
+      if (localY < mergeEndY) {
+        const t = 1 - localY / mergeEndY;
+        const inset = Math.round(smoothstep(t) * laneArtWidth);
+        if (mergeLeft) {
+          leftEdge += inset;
+        }
+        if (mergeRight) {
+          rightEdge -= inset;
+        }
+      }
+
+      surface.fillSpan(localY, leftEdge, rightEdge, (lx, ly) =>
+        this.getAsphaltColor(originArtX + lx, originArtY + ly),
+      );
+    }
+
+    const mainLeftOffset = mergeLeft ? 1 : 0;
     for (let i = 1; i < leftLanes + rightLanes; i++) {
-      const x = (i - leftLanes) * laneWidth;
-      ctx.setLineDash([8, 8]);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y + chunkSize);
-      ctx.stroke();
+      const laneX = (mainLeftOffset + i) * laneArtWidth;
+      surface.drawDashedLine(
+        laneX,
+        0,
+        laneX,
+        surfaceHeight - 1,
+        lineColor,
+        dashArtLength,
+        gapArtLength,
+        0,
+      );
     }
 
     if (mergeLeft) {
-      drawMerge(ctx, -(leftLanes + 1) * laneWidth, y, true);
+      surface.drawDashedLine(
+        laneArtWidth,
+        mergeEndY,
+        laneArtWidth,
+        surfaceHeight - 1,
+        lineColor,
+        dashArtLength,
+        gapArtLength,
+        mergeEndY,
+      );
     }
+
     if (mergeRight) {
-      drawMerge(ctx, rightLanes * laneWidth, y, false);
+      const mergeLineX = (totalLeftLanes + rightLanes) * laneArtWidth;
+      surface.drawDashedLine(
+        mergeLineX,
+        mergeEndY,
+        mergeLineX,
+        surfaceHeight - 1,
+        lineColor,
+        dashArtLength,
+        gapArtLength,
+        mergeEndY,
+      );
     }
+
+    surface.commit();
+
+    return {
+      surface,
+      worldX: originArtX * pixelSize,
+    };
   }
 
   draw() {
@@ -92,27 +164,47 @@ export class Road extends GameObjectClass {
     const lastChunk = Math.ceil(-(cameraY - halfHeight) / chunkSize);
 
     for (let i = firstChunk; i < lastChunk; i++) {
-      let leftLanes = this.leftLanes;
-      let rightLanes = this.rightLanes;
-      let mergeLeft = false;
-      let mergeRight = false;
-      for (const merge of this.merges) {
-        if (merge.chunk === i) {
-          if (merge.fromLeft) {
-            mergeLeft = true;
-          } else {
-            mergeRight = true;
+      let cached = this.chunkCache.get(i);
+      if (!cached) {
+        let leftLanes = this.leftLanes;
+        let rightLanes = this.rightLanes;
+        let mergeLeft = false;
+        let mergeRight = false;
+        for (const merge of this.merges) {
+          if (merge.chunk === i) {
+            if (merge.fromLeft) {
+              mergeLeft = true;
+            } else {
+              mergeRight = true;
+            }
+          }
+          if (merge.chunk <= i) {
+            if (merge.fromLeft) {
+              leftLanes--;
+            } else {
+              rightLanes--;
+            }
           }
         }
-        if (merge.chunk <= i) {
-          if (merge.fromLeft) {
-            leftLanes--;
-          } else {
-            rightLanes--;
-          }
-        }
+        cached = this.buildChunk(
+          i,
+          leftLanes,
+          rightLanes,
+          mergeLeft,
+          mergeRight,
+        );
+        this.chunkCache.set(i, cached);
       }
-      this.drawChunk(ctx, i, leftLanes, rightLanes, mergeLeft, mergeRight);
+
+      cached.surface.blit(ctx, cached.worldX, -(i + 1) * chunkSize, pixelSize);
+    }
+
+    const minKeep = firstChunk - cachePaddingChunks;
+    const maxKeep = lastChunk + cachePaddingChunks;
+    for (const key of this.chunkCache.keys()) {
+      if (key < minKeep || key >= maxKeep) {
+        this.chunkCache.delete(key);
+      }
     }
   }
 }
