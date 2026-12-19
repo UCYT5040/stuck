@@ -289,3 +289,43 @@ export class PixelSurface {
     );
   }
 }
+
+export function recolorImage(
+  image: HTMLImageElement | HTMLCanvasElement,
+  replacements: ReadonlyArray<readonly [from: PixelColor, to: PixelColor]>,
+): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not create 2D context for recolorImage");
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(image, 0, 0);
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imageData.data;
+  const pairs = replacements.map(
+    ([from, to]) => [parseColor(from), parseColor(to)] as const,
+  );
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    for (const [from, to] of pairs) {
+      if (
+        data[i] === from[0] &&
+        data[i + 1] === from[1] &&
+        data[i + 2] === from[2]
+      ) {
+        data[i] = to[0];
+        data[i + 1] = to[1];
+        data[i + 2] = to[2];
+        break;
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  return canvas;
+}

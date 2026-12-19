@@ -24,7 +24,7 @@ export class Car extends SpriteClass {
     x: number,
     y: number,
     controller: CarController,
-    image: HTMLImageElement,
+    image: HTMLImageElement | HTMLCanvasElement,
   ) {
     super({
       x,
