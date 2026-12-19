@@ -1,13 +1,36 @@
-import { init, load, Sprite, GameLoop, initKeys, keyPressed } from "kontra";
+import {
+  init,
+  load,
+  Sprite,
+  GameLoop,
+  initKeys,
+  keyPressed,
+  Scene,
+} from "kontra";
 import carImageURL from "./assets/car.png";
+import { Road } from "./road";
 
 const { canvas } = init("game");
 initKeys();
 
-const resize = () => {
+const scene = Scene({
+  id: "game",
+  objects: [],
+  cullObjects: false,
+});
+
+function syncCamera() {
+  scene.camera.width = canvas.width;
+  scene.camera.height = canvas.height;
+  scene.camera.centerX = canvas.width / 2;
+  scene.camera.centerY = canvas.height / 2;
+}
+
+function resize() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
-};
+  syncCamera();
+}
 window.addEventListener("resize", resize);
 resize();
 
@@ -20,7 +43,7 @@ function move(sprite: Sprite, amount: number, angleOffset = 0) {
   sprite.y += Math.sin(angle) * amount;
 }
 
-const maxVelocity = 1000;
+const maxVelocity = 2000;
 
 async function main() {
   const [carImage] = (await load(carImageURL)) as HTMLImageElement[];
@@ -54,13 +77,18 @@ async function main() {
     },
   });
 
+  const road = new Road(2, 2, scene.camera);
+
+  scene.add(road, car);
+
   const loop = GameLoop({
     update(dt) {
-      car.update(dt);
+      scene.update(dt);
+      scene.lookAt(car);
     },
     render() {
       this.context!.imageSmoothingEnabled = false;
-      car.render();
+      scene.render();
     },
   });
 
