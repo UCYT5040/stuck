@@ -10,6 +10,7 @@ import {
 import carImageURL from "./assets/car.png";
 import { Road } from "./road";
 import { Car, PlayerController } from "./car";
+import { setupTraffic } from "./traffic";
 
 const { canvas } = init("game");
 initKeys();
@@ -43,6 +44,8 @@ async function main() {
   const road = new Road(16, 16, scene.camera);
 
   scene.add(road, car);
+
+  setupTraffic(scene, carImage);
 
   const loop = GameLoop({
     update(dt) {
