@@ -1,16 +1,8 @@
-import {
-  init,
-  load,
-  Sprite,
-  GameLoop,
-  initKeys,
-  keyPressed,
-  Scene,
-} from "kontra";
+import { init, load, GameLoop, initKeys, Scene } from "kontra";
 import carImageURL from "./assets/car.png";
 import { Road } from "./road";
 import { Car, PlayerController } from "./car";
-import { setupTraffic } from "./traffic";
+import { TrafficManager } from "./traffic";
 
 const { canvas } = init("game");
 initKeys();
@@ -45,10 +37,11 @@ async function main() {
 
   scene.add(road, car);
 
-  setupTraffic(scene, carImage);
+  const traffic = new TrafficManager(scene, road, car, carImage);
 
   const loop = GameLoop({
     update(dt) {
+      traffic.update(dt);
       scene.update(dt);
       scene.lookAt(car);
     },

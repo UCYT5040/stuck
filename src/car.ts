@@ -56,7 +56,7 @@ export class Car extends SpriteClass {
 
     const nearest5 =
       Math.round(this.car_rotation / rotationIncrement) * rotationIncrement;
-    if (input.steer === 0) {
+    if (Math.abs(input.steer) < 0.01) {
       const rotationDiff = nearest5 - this.car_rotation;
       this.car_rotation += rotationDiff * Math.min(1, dt * 5);
     }
@@ -70,7 +70,7 @@ export class Car extends SpriteClass {
 }
 
 export class PlayerController implements CarController {
-  getInput(car: Car, dt: number): CarInput {
+  getInput(_car: Car, _dt: number): CarInput {
     const input: CarInput = { throttle: 0, steer: 0 };
     if (keyPressed("arrowright") || keyPressed("d")) input.steer = 1;
     if (keyPressed("arrowleft") || keyPressed("a")) input.steer = -1;

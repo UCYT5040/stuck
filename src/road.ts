@@ -23,12 +23,29 @@ const asphaltPalette: readonly RGBA[] = [
 ];
 const lineColor: RGBA = parseColor("#ffffff");
 
+export interface ChunkLayout {
+  leftLanes: number;
+  rightLanes: number;
+  mergeLeft: boolean;
+  mergeRight: boolean;
+}
+
+export interface UpcomingMerge {
+  chunk: number;
+  targetLane: number;
+  mergeStartY: number;
+  mergeEndY: number;
+  distanceToTaper: number;
+}
+
 interface CachedChunk {
   surface: PixelSurface;
   worldX: number;
 }
 
 export class Road extends GameObjectClass {
+  readonly laneWidth = laneWidth;
+  readonly chunkSize = chunkSize;
   leftLanes: number;
   rightLanes: number;
   merges: {
@@ -59,6 +76,93 @@ export class Road extends GameObjectClass {
 
   clearCache(): void {
     this.chunkCache.clear();
+  }
+
+  getLaneCenterX(lane: number): number {
+    return (lane + 0.5) * laneWidth;
+  }
+
+  getLaneAtX(x: number): number {
+    return Math.floor(x / laneWidth);
+  }
+
+  getChunkAtY(y: number): number {
+    return Math.floor(-y / chunkSize);
+  }
+
+  getChunkLayout(chunk: number): ChunkLayout {
+    let leftLanes = this.leftLanes;
+    let rightLanes = this.rightLanes;
+    let mergeLeft = false;
+    let mergeRight = false;
+    for (const merge of this.merges) {
+      if (merge.chunk === chunk) {
+        if (merge.fromLeft) {
+          mergeLeft = true;
+        } else {
+          mergeRight = true;
+        }
+      }
+      if (merge.chunk <= chunk) {
+        if (merge.fromLeft) {
+          leftLanes--;
+        } else {
+          rightLanes--;
+        }
+      }
+    }
+    return { leftLanes, rightLanes, mergeLeft, mergeRight };
+  }
+
+  getLaneRangeAtY(y: number): { minLane: number; maxLane: number } {
+    const chunk = this.getChunkAtY(y);
+    const layout = this.getChunkLayout(chunk);
+    const mergeStartY = -(chunk + 0.5) * chunkSize;
+
+    let minLane: number;
+    let maxLane: number;
+    if (y > mergeStartY) {
+      minLane = -(layout.leftLanes + (layout.mergeLeft ? 1 : 0));
+      maxLane = layout.rightLanes + (layout.mergeRight ? 1 : 0) - 1;
+    } else {
+      minLane = -layout.leftLanes;
+      maxLane = layout.rightLanes - 1;
+    }
+
+    return { minLane, maxLane: Math.max(minLane, maxLane) };
+  }
+
+  getUpcomingMergeForLane(
+    lane: number,
+    y: number,
+    lookaheadDist: number,
+  ): UpcomingMerge | null {
+    const startChunk = this.getChunkAtY(y);
+    const endChunk = this.getChunkAtY(y - lookaheadDist);
+    for (let c = startChunk; c <= endChunk; c++) {
+      const layout = this.getChunkLayout(c);
+      const mergeStartY = -(c + 0.5) * chunkSize;
+      const mergeEndY = -(c + 1) * chunkSize;
+      if (lane < -layout.leftLanes) {
+        return {
+          chunk: c,
+          targetLane: -layout.leftLanes,
+          mergeStartY,
+          mergeEndY,
+          distanceToTaper: y - mergeStartY,
+        };
+      }
+      if (lane >= layout.rightLanes) {
+        return {
+          chunk: c,
+          targetLane: layout.rightLanes - 1,
+          mergeStartY,
+          mergeEndY,
+          distanceToTaper: y - mergeStartY,
+        };
+      }
+    }
+    return null;
   }
 
   private getAsphaltColor(worldArtX: number, worldArtY: number): RGBA {
@@ -166,26 +270,8 @@ export class Road extends GameObjectClass {
     for (let i = firstChunk; i < lastChunk; i++) {
       let cached = this.chunkCache.get(i);
       if (!cached) {
-        let leftLanes = this.leftLanes;
-        let rightLanes = this.rightLanes;
-        let mergeLeft = false;
-        let mergeRight = false;
-        for (const merge of this.merges) {
-          if (merge.chunk === i) {
-            if (merge.fromLeft) {
-              mergeLeft = true;
-            } else {
-              mergeRight = true;
-            }
-          }
-          if (merge.chunk <= i) {
-            if (merge.fromLeft) {
-              leftLanes--;
-            } else {
-              rightLanes--;
-            }
-          }
-        }
+        const { leftLanes, rightLanes, mergeLeft, mergeRight } =
+          this.getChunkLayout(i);
         cached = this.buildChunk(
           i,
           leftLanes,
