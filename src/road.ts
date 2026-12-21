@@ -38,6 +38,13 @@ export interface UpcomingMerge {
   distanceToTaper: number;
 }
 
+export interface MergeCascadeInfo {
+  startChunk: number;
+  endChunk: number;
+  funnelStartY: number;
+  funnelEndY: number;
+}
+
 interface CachedChunk {
   surface: PixelSurface;
   worldX: number;
@@ -111,7 +118,50 @@ export class Road extends GameObjectClass {
         }
       }
     }
-    return { leftLanes, rightLanes, mergeLeft, mergeRight };
+    return {
+      leftLanes: Math.max(1, leftLanes),
+      rightLanes: Math.max(1, rightLanes),
+      mergeLeft,
+      mergeRight,
+    };
+  }
+
+  scheduleMergeCascade(
+    startChunk: number,
+    targetLeftLanes = 1,
+    targetRightLanes = 1,
+  ): MergeCascadeInfo {
+    const prev = this.getChunkLayout(startChunk - 1);
+    this.merges = this.merges.filter((m) => m.chunk < startChunk);
+
+    let left = prev.leftLanes;
+    let right = prev.rightLanes;
+    let c = startChunk;
+
+    while (left > targetLeftLanes || right > targetRightLanes) {
+      if (left > targetLeftLanes) {
+        this.merges.push({ chunk: c, fromLeft: true });
+        left--;
+      }
+      if (right > targetRightLanes) {
+        this.merges.push({ chunk: c, fromLeft: false });
+        right--;
+      }
+      c++;
+    }
+
+    for (const key of this.chunkCache.keys()) {
+      if (key >= startChunk) {
+        this.chunkCache.delete(key);
+      }
+    }
+
+    return {
+      startChunk,
+      endChunk: Math.max(startChunk, c - 1),
+      funnelStartY: -(startChunk + 0.5) * chunkSize,
+      funnelEndY: -c * chunkSize,
+    };
   }
 
   getLaneRangeAtY(y: number): { minLane: number; maxLane: number } {

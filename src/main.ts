@@ -1,5 +1,8 @@
 import { GameLoop, init, initKeys, load } from "kontra";
 import carImageURL from "./assets/car.png";
+import mainMusicURL from "./assets/music/shchedryk.wav";
+import introMusicURL from "./assets/music/shchedryk_intro_loop.wav";
+import { audio } from "./audio";
 import { createGameScene } from "./gameScene";
 import { createIntroScene } from "./intro";
 import type { ManagedScene } from "./scene";
@@ -27,11 +30,16 @@ window.addEventListener("resize", resize);
 resize();
 
 async function main() {
-  const [carImage] = (await load(carImageURL)) as HTMLImageElement[];
+  const [carImage] = (await Promise.all([
+    load(carImageURL).then((assets) => assets[0] as HTMLImageElement),
+    audio.loadTrack("intro", introMusicURL),
+  ])) as [HTMLImageElement, AudioBuffer];
+
+  void audio.loadTrack("main", mainMusicURL);
 
   setScene(
-    createIntroScene(() => {
-      setScene(createGameScene(carImage));
+    createIntroScene(audio, () => {
+      setScene(createGameScene(carImage, audio));
     }),
   );
 

@@ -1,4 +1,5 @@
 import { Scene, Text, offKey, onKey } from "kontra";
+import type { AudioManager } from "./audio";
 import { syncSceneCamera } from "./scene";
 import type { ManagedScene } from "./scene";
 
@@ -14,10 +15,15 @@ const typingKeys = "`,^.*";
 const typingSpeed = 0.1; // seconds per character
 const continuePrompt = "\n\n[Press Space or Enter]";
 
-export function createIntroScene(onComplete: () => void): ManagedScene {
+export function createIntroScene(
+  audio: AudioManager,
+  onComplete: () => void,
+): ManagedScene {
   let typed = "";
   let typingProgress = 0;
   let finished = false;
+  let transitioning = false;
+  let completed = false;
 
   const finishTyping = (textNode: { text: string }) => {
     typed = introMessage;
@@ -65,6 +71,16 @@ export function createIntroScene(onComplete: () => void): ManagedScene {
     scene,
     update(dt) {
       scene.update(dt);
+
+      if (transitioning && !completed) {
+        const progress = audio.getTransitionProgress();
+        introText.opacity = Math.max(0, 1 - progress);
+        if (audio.isTransitionComplete()) {
+          completed = true;
+          introText.opacity = 0;
+          onComplete();
+        }
+      }
     },
     render() {
       const ctx = scene.context;
@@ -76,11 +92,14 @@ export function createIntroScene(onComplete: () => void): ManagedScene {
       syncSceneCamera(scene, width, height, true);
     },
     onEnter() {
+      audio.playMusic("intro", { loop: true });
       onKey(["space", "enter"], () => {
+        void audio.unlock();
         if (!finished) {
           finishTyping(introText);
-        } else {
-          onComplete();
+        } else if (!transitioning) {
+          transitioning = true;
+          void audio.transitionOnLoopEnd("main", { loop: false });
         }
       });
     },
