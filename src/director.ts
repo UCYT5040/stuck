@@ -7,7 +7,7 @@ import { smoothstep } from "./pixel";
 import type { MergeCascadeInfo, Road } from "./road";
 import type { TrafficManager } from "./traffic";
 
-const stompScales = [0.78, 0.64, 0.52, 0.43, 0.36, 0.31, 0.27, 0.24] as const;
+const stompScales = [0.8, 0.68, 0.58, 0.5, 0.43, 0.37, 0.33, 0.3] as const;
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -73,13 +73,13 @@ export class MusicDirector {
     const halfH = (this.scene.context?.canvas.height ?? 720) / 2 / scaleY;
     this.gridlockLineY = this.scene.camera.y - halfH - 120;
     this.traffic.setDirective({
-      maxCars: 3000,
+      maxCars: 1800,
       gridlock: true,
       gridlockLineY: this.gridlockLineY,
     });
     this.traffic.seedPileupAhead(
       this.gridlockLineY,
-      this.cascade.funnelEndY + 200,
+      this.cascade.funnelEndY - 400,
       1200,
     );
   }
@@ -144,7 +144,7 @@ export class MusicDirector {
           const p = barIndex / 15;
           this.targetCamY = stompEndY + (this.funnelTopY - stompEndY) * p;
           this.targetCamX = 0;
-          this.targetCamScale = 0.22 + p * 0.08;
+          this.targetCamScale = 0.28 + p * 0.08;
         } else if (bar >= 112 && bar < 120) {
           // 8c_ScaleFury2: sweep back down toward the player car
           const barIndex = bar - 112;
@@ -152,7 +152,7 @@ export class MusicDirector {
           this.targetCamY =
             this.funnelTopY + (this.player.y - this.funnelTopY) * p;
           this.targetCamX = this.player.x * p;
-          this.targetCamScale = 0.3 + (0.38 - 0.3) * p;
+          this.targetCamScale = 0.36 + (0.44 - 0.36) * p;
         }
       },
       onCue: (cue) => {
@@ -238,7 +238,7 @@ export class MusicDirector {
       // 7_Breakdown (bars 72-88): off-screen bottleneck stops traffic; on-screen cars pack themselves
       this.enterBreakdown();
       this.traffic.setDirective({
-        maxCars: 3000,
+        maxCars: 1800,
         speedMultiplier: 0.9,
         chaos: 0,
         convergeToCenter: 0.25,
@@ -248,7 +248,7 @@ export class MusicDirector {
     } else {
       // 8a_Stomp .. 9_Coda: jam stays stopped while trailing cars pull up bumper-to-bumper
       this.traffic.setDirective({
-        maxCars: 3000,
+        maxCars: 1800,
         speedMultiplier: 0.75,
         chaos: 0,
         convergeToCenter: 0,

@@ -1,6 +1,7 @@
 import { Scene } from "kontra";
 import type { AudioManager } from "./audio";
 import { Car, PlayerController } from "./car";
+import { CollisionSystem } from "./collision";
 import { MusicDirector } from "./director";
 import { Road } from "./road";
 import { syncSceneCamera } from "./scene";
@@ -44,6 +45,7 @@ export function createGameScene(
   scene.add(road, car);
 
   const traffic = new TrafficManager(scene, road, car, carImage);
+  const collisions = new CollisionSystem();
   const director = new MusicDirector(scene, road, car, traffic, audio);
 
   return {
@@ -51,6 +53,7 @@ export function createGameScene(
     update(dt) {
       traffic.update(dt);
       scene.update(dt);
+      collisions.resolveCars(traffic.getAllCars(), car);
       director.update(dt);
     },
     render() {

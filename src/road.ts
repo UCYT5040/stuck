@@ -5,7 +5,7 @@ import type { RGBA } from "./pixel";
 import { hash2D, hashSeed } from "./random";
 
 const pixelSize = 2;
-const laneWidth = 64;
+const laneWidth = 48;
 const chunkSize = 512;
 const laneArtWidth = laneWidth / pixelSize;
 const chunkArtHeight = chunkSize / pixelSize;

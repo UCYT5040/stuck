@@ -1,7 +1,7 @@
 import type { Scene } from "kontra";
 import { Car, type CarController, type CarInput } from "./car";
 import { recolorImage } from "./pixel";
-import { Random } from "./random";
+import { hash2D, Random } from "./random";
 import type { Road } from "./road";
 
 const carPalettes: ReadonlyArray<readonly [string, string]> = [
@@ -16,14 +16,13 @@ const carPalettes: ReadonlyArray<readonly [string, string]> = [
 
 const lookaheadDist = 140;
 const angleDeadzone = Math.PI / 72; // 2.5 deg
-const lateralBlockThreshold = 40;
 const hardStopDist = 82;
 const rearClearDist = 90;
 const mergeLookahead = 380;
 const mergeStopBuffer = 90;
 const mergeFrontClearance = 115;
 const mergeRearClearance = 90;
-const mergeLateralClearance = 42;
+const laneOffsetRange = 3;
 const reverseSpeed = 75;
 const reverseAngleThreshold = 0.18; // ~10 deg
 const stuckThreshold = 0.5;
@@ -53,6 +52,7 @@ export interface TrafficDirective {
 
 export interface NpcOptions {
   targetLane: number;
+  laneOffsetX: number;
   cruiseSpeed: number;
   followDistance: number;
   reverseDuration: number;
@@ -65,6 +65,7 @@ export class NpcController implements CarController {
   road: Road;
   traffic: TrafficManager;
   targetLane: number;
+  laneOffsetX: number;
   cruiseSpeed: number;
   followDistance: number;
   reverseDuration: number;
@@ -79,6 +80,7 @@ export class NpcController implements CarController {
     this.road = options.road;
     this.traffic = options.traffic;
     this.targetLane = options.targetLane;
+    this.laneOffsetX = options.laneOffsetX;
     this.cruiseSpeed = options.cruiseSpeed;
     this.followDistance = options.followDistance;
     this.reverseDuration = options.reverseDuration;
@@ -98,6 +100,7 @@ export class NpcController implements CarController {
     rearClearance = mergeRearClearance,
   ): boolean {
     const laneCenterX = this.road.getLaneCenterX(lane);
+    const mergeLateralClearance = this.road.laneWidth * 0.68;
     for (const other of nearby) {
       if (
         Math.abs(other.x - laneCenterX) < mergeLateralClearance &&
@@ -126,7 +129,7 @@ export class NpcController implements CarController {
     // Fast path for already-stopped gridlocked cars (keeps 1,000+ parked cars free)
     if (
       isGridlocked &&
-      Math.abs(car.car_velocity) < 1 &&
+      !car.isAwake() &&
       Math.abs(this.throttle) < 0.01 &&
       Math.abs(this.steer) < 0.01
     ) {
@@ -141,6 +144,7 @@ export class NpcController implements CarController {
 
     // 2. Sense nearby cars in local forward/right frame
     const nearby = this.traffic.getNearbyCars(car, senseRadiusY);
+    const lateralBlockThreshold = Math.min(34, this.road.laneWidth * 0.65);
     let minForwardDist = Infinity;
     let blockerVelocity = Infinity;
     let minRearDist = Infinity;
@@ -252,7 +256,7 @@ export class NpcController implements CarController {
     }
 
     // 4. Compute lookahead target angle for lane tracking
-    const targetX = this.road.getLaneCenterX(this.targetLane);
+    const targetX = this.road.getLaneCenterX(this.targetLane) + this.laneOffsetX;
     const desiredAngle =
       Math.atan2(-lookaheadDist, targetX - car.x) + Math.PI / 2;
     const angleDiff = normalizeAngle(desiredAngle - car.car_rotation);
@@ -289,7 +293,7 @@ export class NpcController implements CarController {
       }
     }
 
-    const activeHardStop = gridlock ? 63 : hardStopDist;
+    const activeHardStop = gridlock ? 78 : hardStopDist;
     const effectiveCruise =
       this.cruiseSpeed *
       speedMultiplier *
@@ -325,7 +329,7 @@ export class NpcController implements CarController {
         if (gridlock) {
           targetSpeed = Math.min(
             targetSpeed,
-            Math.max(40, gapRatio * effectiveCruise),
+            Math.max(35, gapRatio * effectiveCruise),
           );
         } else {
           const safeSpeed =
@@ -397,7 +401,9 @@ export class TrafficManager {
   private carSprites: HTMLCanvasElement[];
   private random: Random;
   private buckets: Map<number, Car[]>;
+  private allCarsBuffer: Car[];
   private maxCars: number;
+  private packCooldown: number;
   directive: TrafficDirective;
   beatImpulse: number;
 
@@ -420,7 +426,9 @@ export class TrafficManager {
     );
     this.random = new Random(options?.seed ?? "traffic");
     this.buckets = new Map();
+    this.allCarsBuffer = [];
     this.maxCars = options?.maxCars ?? defaultMaxCars;
+    this.packCooldown = 0;
     this.directive = {
       maxCars: this.maxCars,
       speedMultiplier: 1,
@@ -443,6 +451,15 @@ export class TrafficManager {
     this.beatImpulse = Math.max(this.beatImpulse, amount);
   }
 
+  getAllCars(): readonly Car[] {
+    this.allCarsBuffer.length = 0;
+    this.allCarsBuffer.push(this.player);
+    for (const npc of this.npcs) {
+      this.allCarsBuffer.push(npc);
+    }
+    return this.allCarsBuffer;
+  }
+
   private isOnScreen(x: number, y: number, margin = 90): boolean {
     const camX = this.scene.camera.x;
     const camY = this.scene.camera.y;
@@ -457,7 +474,7 @@ export class TrafficManager {
   }
 
   private lanePhaseOffset(lane: number): number {
-    return ((Math.imul(lane, 2654435761) >>> 0) % 67);
+    return Math.floor(hash2D(1337, lane, 0) * 86);
   }
 
   packGridlockRegion(
@@ -467,13 +484,14 @@ export class TrafficManager {
     xMax: number,
     maxToSpawn: number,
   ): number {
-    const stepY = 68;
+    const stepY = 86;
     const laneMin = this.road.getLaneAtX(xMin);
     const laneMax = this.road.getLaneAtX(xMax);
     let spawned = 0;
 
-    // Pack row-by-row so every lane across the full road width fills evenly
-    for (let baseY = yBottom; baseY >= yTop; baseY -= stepY) {
+    // Snap rows to a fixed global world-Y grid so repeated ticks never misalign
+    const startBaseY = Math.ceil(yBottom / stepY) * stepY + stepY;
+    for (let baseY = startBaseY; baseY >= yTop; baseY -= stepY) {
       if (spawned >= maxToSpawn || this.npcs.length >= this.maxCars) {
         break;
       }
@@ -481,7 +499,12 @@ export class TrafficManager {
         if (spawned >= maxToSpawn || this.npcs.length >= this.maxCars) {
           break;
         }
-        const laneX = this.road.getLaneCenterX(lane);
+        const laneOffsetX = this.random.range(
+          -laneOffsetRange,
+          laneOffsetRange,
+        );
+        const laneX = this.road.getLaneCenterX(lane) + laneOffsetX;
+        const spawnMinDistX = this.road.laneWidth * 0.72;
         const phase = this.lanePhaseOffset(lane);
         const jitter =
           Math.sin(lane * 12.9898 + baseY * 0.0173) * 3;
@@ -497,18 +520,19 @@ export class TrafficManager {
           continue;
         }
         if (
-          Math.abs(laneX - this.player.x) < 52 &&
+          Math.abs(laneX - this.player.x) < spawnMinDistX &&
           Math.abs(slotY - this.player.y) < 85
         ) {
           continue;
         }
-        if (!this.isSpawnClear(laneX, slotY, 62, 44)) {
+        if (!this.isSpawnClear(laneX, slotY, 74, spawnMinDistX)) {
           continue;
         }
 
         const cruiseSpeed = this.random.int(110, 190);
         const controller = new NpcController({
           targetLane: lane,
+          laneOffsetX,
           cruiseSpeed,
           followDistance: this.random.range(120, 155),
           reverseDuration: this.random.range(0.6, 0.85),
@@ -645,7 +669,8 @@ export class TrafficManager {
     const spawnMaxLane = overlapMin <= overlapMax ? overlapMax : maxLane;
 
     const lane = this.random.int(spawnMinLane, spawnMaxLane);
-    const spawnX = this.road.getLaneCenterX(lane);
+    const laneOffsetX = this.random.range(-laneOffsetRange, laneOffsetRange);
+    const spawnX = this.road.getLaneCenterX(lane) + laneOffsetX;
 
     if (!allowOnScreen && this.isOnScreen(spawnX, spawnY, 90)) {
       return false;
@@ -660,17 +685,19 @@ export class TrafficManager {
     }
 
     const minDistY = this.directive.gridlock
-      ? 62
+      ? 74
       : this.maxCars >= 120
         ? 105
         : 150;
-    if (!this.isSpawnClear(spawnX, spawnY, minDistY, 52)) {
+    const spawnMinDistX = this.road.laneWidth * 0.72;
+    if (!this.isSpawnClear(spawnX, spawnY, minDistY, spawnMinDistX)) {
       return false;
     }
 
     const cruiseSpeed = this.random.int(110, 190);
     const controller = new NpcController({
       targetLane: lane,
+      laneOffsetX,
       cruiseSpeed,
       followDistance: this.random.range(145, 185),
       reverseDuration: this.random.range(0.6, 0.85),
@@ -719,9 +746,9 @@ export class TrafficManager {
     const scaleY = this.scene.camera.scaleY || 1;
     const halfW = (this.scene.context?.canvas.width ?? 1280) / 2 / scaleX;
     const halfH = (this.scene.context?.canvas.height ?? 720) / 2 / scaleY;
-    const maxAhead = Math.max(despawnAhead, halfH + 1100);
-    const maxBehind = Math.max(despawnBehind, halfH + 700);
-    const maxHorizDist = Math.max(1200, halfW + 700);
+    const maxAhead = Math.max(despawnAhead, halfH + 800);
+    const maxBehind = Math.max(despawnBehind, halfH + 500);
+    const maxHorizDist = Math.max(1200, halfW + 500);
 
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const npc = this.npcs[i];
@@ -735,6 +762,10 @@ export class TrafficManager {
       }
     }
 
+    if (this.packCooldown > 0) {
+      this.packCooldown -= dt;
+    }
+
     if (this.npcs.length < this.maxCars) {
       if (this.directive.gridlock) {
         // Stream moving cars in from off-screen behind so they physically pack into the queue
@@ -742,14 +773,17 @@ export class TrafficManager {
           if (this.npcs.length >= this.maxCars) break;
           this.trySpawnCar(camY + halfH + 100, camY + halfH + 480);
         }
-        // Pre-fill strictly off-screen regions ahead and on the flanks before camera reveals them
-        this.packGridlockRegion(
-          camY - halfH - 1100,
-          camY + halfH + 600,
-          camX - halfW - 900,
-          camX + halfW + 900,
-          160,
-        );
+        // Throttle off-screen perimeter packing (~12 Hz) instead of rescanning full slots at 60 Hz
+        if (this.packCooldown <= 0) {
+          this.packCooldown = 0.08;
+          this.packGridlockRegion(
+            camY - halfH - 1200,
+            camY + halfH + 600,
+            camX - halfW - 850,
+            camX + halfW + 850,
+            320,
+          );
+        }
       } else {
         const maxAttempts = this.maxCars >= 120 ? 24 : 10;
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
