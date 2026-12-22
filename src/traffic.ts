@@ -77,6 +77,8 @@ export interface SerializedNpcDriver {
   followDistance: number;
   reverseDuration: number;
   state: NpcState;
+  throttle?: number;
+  steer?: number;
 }
 
 export interface SerializedNpc {
@@ -518,6 +520,8 @@ export class TrafficManager {
             followDistance: Math.round(ctrl.followDistance * 100) / 100,
             reverseDuration: Math.round(ctrl.reverseDuration * 100) / 100,
             state: ctrl.state,
+            throttle: Math.round(ctrl.throttle * 1000) / 1000,
+            steer: Math.round(ctrl.steer * 1000) / 1000,
           },
         });
       } else {
@@ -561,6 +565,14 @@ export class TrafficManager {
           traffic: this,
         });
         controller.state = entry.driver.state;
+        controller.throttle =
+          typeof entry.driver.throttle === "number"
+            ? entry.driver.throttle
+            : car.isAwake()
+              ? 0.5
+              : 0;
+        controller.steer =
+          typeof entry.driver.steer === "number" ? entry.driver.steer : 0;
 
         const driver = new Person({
           x: entry.driver.person.x,
@@ -723,6 +735,7 @@ export class TrafficManager {
           paletteIndex,
         );
         car.car_velocity = 0;
+        controller.throttle = 0;
         const headingJitter = (this.random.next() * 2 - 1) * 0.035;
         car.car_rotation = headingJitter;
         car.rotation = headingJitter;
@@ -953,6 +966,9 @@ export class TrafficManager {
     car.car_velocity = startStopped
       ? 0
       : cruiseSpeed * this.directive.speedMultiplier * 0.8;
+    if (startStopped) {
+      controller.throttle = 0;
+    }
 
     const driver = new Person({
       x: spawnX,

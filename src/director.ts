@@ -129,6 +129,98 @@ export class MusicDirector {
       this.camY = this.player.y;
       this.camScale = this.getFollowZoomScale();
     }
+
+    this.applyDirectiveForTime(data.musicTime);
+  }
+
+  private applyDirectiveForTime(t: number): void {
+    // Update traffic directives for the current song phase
+    if (t < 9.033) {
+      // 1_Intro (bars 0-8): regular flowing traffic
+      this.traffic.setDirective({
+        maxCars: 45,
+        speedMultiplier: 1.0,
+        chaos: 0,
+        convergeToCenter: 0,
+        gridlock: false,
+        gridlockLineY: null,
+      });
+    } else if (t < 18.033) {
+      // 2_LoneBells (bars 8-16): traffic density ramps up a lot
+      const p = clamp01((t - 9.033) / 9.0);
+      this.traffic.setDirective({
+        maxCars: Math.round(45 + p * 125),
+        speedMultiplier: 1.0 + p * 0.4,
+        chaos: p * 0.3,
+        convergeToCenter: 0,
+        gridlock: false,
+        gridlockLineY: null,
+      });
+    } else if (t < 36.033) {
+      // 3_WaltzPulse (bars 16-32): high density + wild lane changing
+      const p = clamp01((t - 18.033) / 18.0);
+      this.traffic.setDirective({
+        maxCars: Math.round(170 + p * 30),
+        speedMultiplier: 1.5 + p * 0.25,
+        chaos: 0.85 + p * 0.15,
+        convergeToCenter: 0,
+        gridlock: false,
+        gridlockLineY: null,
+      });
+    } else if (t < 54.033) {
+      // 4_Build (bars 32-48): peak wild chaos building into Eruption 1
+      this.traffic.setDirective({
+        maxCars: 210,
+        speedMultiplier: 1.85,
+        chaos: 1.0,
+        convergeToCenter: 0,
+        gridlock: false,
+        gridlockLineY: null,
+      });
+    } else if (t < 72.033) {
+      // 5_Eruption1 (bars 48-64): cars slowly change toward the middle lane
+      const p = clamp01((t - 54.033) / 18.0);
+      this.traffic.setDirective({
+        maxCars: 220,
+        speedMultiplier: 1.45 - p * 0.35,
+        chaos: 0.15,
+        convergeToCenter: 0.35 + p * 0.3,
+        gridlock: false,
+        gridlockLineY: null,
+      });
+    } else if (t < 81.033) {
+      // 6_ScaleFury1 (bars 64-72): stronger inward drift, slowing toward breakdown
+      const p = clamp01((t - 72.033) / 9.0);
+      this.traffic.setDirective({
+        maxCars: 240,
+        speedMultiplier: 1.05 - p * 0.45,
+        chaos: 0.05,
+        convergeToCenter: 0.75,
+        gridlock: false,
+        gridlockLineY: null,
+      });
+    } else if (t < 99.033) {
+      // 7_Breakdown (bars 72-88): off-screen bottleneck stops traffic; on-screen cars pack themselves
+      this.enterBreakdown();
+      this.traffic.setDirective({
+        maxCars: 1800,
+        speedMultiplier: 0.9,
+        chaos: 0,
+        convergeToCenter: 0.25,
+        gridlock: true,
+        gridlockLineY: this.gridlockLineY,
+      });
+    } else {
+      // 8a_Stomp .. 9_Coda: jam stays stopped while trailing cars pull up bumper-to-bumper
+      this.traffic.setDirective({
+        maxCars: 1800,
+        speedMultiplier: 0.75,
+        chaos: 0,
+        convergeToCenter: 0,
+        gridlock: true,
+        gridlockLineY: this.gridlockLineY,
+      });
+    }
   }
 
   private lastMusicTime = 0;
@@ -242,93 +334,7 @@ export class MusicDirector {
       cueTypes: ["impact", "kick"],
     });
 
-    // Update traffic directives for the current song phase
-    if (t < 9.033) {
-      // 1_Intro (bars 0-8): regular flowing traffic
-      this.traffic.setDirective({
-        maxCars: 45,
-        speedMultiplier: 1.0,
-        chaos: 0,
-        convergeToCenter: 0,
-        gridlock: false,
-        gridlockLineY: null,
-      });
-    } else if (t < 18.033) {
-      // 2_LoneBells (bars 8-16): traffic density ramps up a lot
-      const p = clamp01((t - 9.033) / 9.0);
-      this.traffic.setDirective({
-        maxCars: Math.round(45 + p * 125),
-        speedMultiplier: 1.0 + p * 0.4,
-        chaos: p * 0.3,
-        convergeToCenter: 0,
-        gridlock: false,
-        gridlockLineY: null,
-      });
-    } else if (t < 36.033) {
-      // 3_WaltzPulse (bars 16-32): high density + wild lane changing
-      const p = clamp01((t - 18.033) / 18.0);
-      this.traffic.setDirective({
-        maxCars: Math.round(170 + p * 30),
-        speedMultiplier: 1.5 + p * 0.25,
-        chaos: 0.85 + p * 0.15,
-        convergeToCenter: 0,
-        gridlock: false,
-        gridlockLineY: null,
-      });
-    } else if (t < 54.033) {
-      // 4_Build (bars 32-48): peak wild chaos building into Eruption 1
-      this.traffic.setDirective({
-        maxCars: 210,
-        speedMultiplier: 1.85,
-        chaos: 1.0,
-        convergeToCenter: 0,
-        gridlock: false,
-        gridlockLineY: null,
-      });
-    } else if (t < 72.033) {
-      // 5_Eruption1 (bars 48-64): cars slowly change toward the middle lane
-      const p = clamp01((t - 54.033) / 18.0);
-      this.traffic.setDirective({
-        maxCars: 220,
-        speedMultiplier: 1.45 - p * 0.35,
-        chaos: 0.15,
-        convergeToCenter: 0.35 + p * 0.3,
-        gridlock: false,
-        gridlockLineY: null,
-      });
-    } else if (t < 81.033) {
-      // 6_ScaleFury1 (bars 64-72): stronger inward drift, slowing toward breakdown
-      const p = clamp01((t - 72.033) / 9.0);
-      this.traffic.setDirective({
-        maxCars: 240,
-        speedMultiplier: 1.05 - p * 0.45,
-        chaos: 0.05,
-        convergeToCenter: 0.75,
-        gridlock: false,
-        gridlockLineY: null,
-      });
-    } else if (t < 99.033) {
-      // 7_Breakdown (bars 72-88): off-screen bottleneck stops traffic; on-screen cars pack themselves
-      this.enterBreakdown();
-      this.traffic.setDirective({
-        maxCars: 1800,
-        speedMultiplier: 0.9,
-        chaos: 0,
-        convergeToCenter: 0.25,
-        gridlock: true,
-        gridlockLineY: this.gridlockLineY,
-      });
-    } else {
-      // 8a_Stomp .. 9_Coda: jam stays stopped while trailing cars pull up bumper-to-bumper
-      this.traffic.setDirective({
-        maxCars: 1800,
-        speedMultiplier: 0.75,
-        chaos: 0,
-        convergeToCenter: 0,
-        gridlock: true,
-        gridlockLineY: this.gridlockLineY,
-      });
-    }
+    this.applyDirectiveForTime(t);
 
     // Update camera state
     const desiredFollowScale = this.getFollowZoomScale();
