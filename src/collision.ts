@@ -6,6 +6,8 @@ import {
   carCenterForwardOffset,
 } from "./car";
 import type { Car } from "./car";
+import { personCollisionRadius } from "./person";
+import type { Person } from "./person";
 
 export interface Capsule {
   ax: number;
@@ -41,6 +43,9 @@ const damagePerSpeed = 0.08;
 const maxImpactDamage = 35;
 const cellSize = 80;
 const broadPhaseDistSq = carBoundingRadius * 2 * (carBoundingRadius * 2);
+const personCarBroadPhaseDistSq =
+  (carBoundingRadius + personCollisionRadius) *
+  (carBoundingRadius + personCollisionRadius);
 
 function positionalCompliance(
   car: Car,
@@ -292,6 +297,51 @@ export function resolveCarAgainstStaticObb(car: Car, obstacle: Obb): boolean {
   return true;
 }
 
+export function resolvePersonAgainstCar(person: Person, car: Car): boolean {
+  const cap = getCarCapsule(car);
+  const midX = (cap.ax + cap.bx) * 0.5;
+  const midY = (cap.ay + cap.by) * 0.5;
+  const bdx = person.x - midX;
+  const bdy = person.y - midY;
+  if (bdx * bdx + bdy * bdy >= personCarBroadPhaseDistSq) {
+    return false;
+  }
+
+  const abx = cap.bx - cap.ax;
+  const aby = cap.by - cap.ay;
+  const abLenSq = abx * abx + aby * aby;
+  const t =
+    abLenSq > 1e-6
+      ? clamp01(((person.x - cap.ax) * abx + (person.y - cap.ay) * aby) / abLenSq)
+      : 0;
+  const cx = cap.ax + abx * t;
+  const cy = cap.ay + aby * t;
+
+  const dx = person.x - cx;
+  const dy = person.y - cy;
+  const distSq = dx * dx + dy * dy;
+  const minDist = cap.radius + personCollisionRadius;
+  if (distSq >= minDist * minDist) {
+    return false;
+  }
+
+  const dist = Math.sqrt(distSq);
+  let nx: number;
+  let ny: number;
+  if (dist > 1e-5) {
+    nx = dx / dist;
+    ny = dy / dist;
+  } else {
+    nx = Math.cos(car.car_rotation);
+    ny = Math.sin(car.car_rotation);
+  }
+
+  const overlap = minDist - dist;
+  person.x += nx * overlap;
+  person.y += ny * overlap;
+  return true;
+}
+
 export class CollisionSystem {
   private readonly grid: Map<number, Car[]> = new Map();
   private readonly pool: Car[][] = [];
@@ -526,6 +576,37 @@ export class CollisionSystem {
             capA.bx -= sepAx;
             capA.by -= sepAy;
           }
+        }
+      }
+    }
+  }
+
+  resolvePersonsAgainstCars(persons: readonly Person[]): void {
+    for (let i = 0; i < persons.length; i++) {
+      const person = persons[i];
+      if (!person.active || person.vehicle !== null) {
+        continue;
+      }
+
+      for (let pass = 0; pass < 2; pass++) {
+        let hitAny = false;
+        const cellX = Math.floor(person.x / cellSize);
+        const cellY = Math.floor(person.y / cellSize);
+
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const cell = this.grid.get(this.cellKey(cellX + ox, cellY + oy));
+            if (!cell) continue;
+            for (let j = 0; j < cell.length; j++) {
+              if (resolvePersonAgainstCar(person, cell[j])) {
+                hitAny = true;
+              }
+            }
+          }
+        }
+
+        if (!hitAny) {
+          break;
         }
       }
     }

@@ -131,6 +131,7 @@ export function createGameScene(
     }
   };
 
+  const activePersons: Person[] = [player];
   let saveTimer = 0;
 
   return {
@@ -140,6 +141,7 @@ export function createGameScene(
       scene.update(dt);
       handleVehicleIntent(player);
       collisions.resolveCars(traffic.getActiveCars(), playerCar);
+      collisions.resolvePersonsAgainstCars(activePersons);
       director.update(dt);
 
       saveTimer += dt;

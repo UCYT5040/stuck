@@ -47,6 +47,7 @@ export interface PersonOptions {
   name?: string;
 }
 
+export const personCollisionRadius = 4.5;
 const walkSpeed = 75;
 let nextPersonId = 1;
 
