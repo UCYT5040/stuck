@@ -1,11 +1,13 @@
 import type { Car, SerializedCar } from "./car";
 import type { MusicDirector, SerializedDirector } from "./director";
+import type { Person, SerializedPerson } from "./person";
 import type { Road, SerializedRoad } from "./road";
 import type { SerializedTraffic, TrafficManager } from "./traffic";
 
 export const GLOBAL_SAVE_KEY = "stuck:global";
 export const WORLD_SAVE_KEY = "stuck:world";
-export const SAVE_VERSION = 1;
+export const GLOBAL_SAVE_VERSION = 1;
+export const WORLD_SAVE_VERSION = 2;
 
 export interface Serializer<T, S> {
   serialize(value: T): S;
@@ -20,14 +22,17 @@ export interface GlobalSaveData {
 export interface WorldSaveData {
   version: number;
   savedAt: number;
-  player: SerializedCar;
+  player: SerializedPerson;
+  playerCar: SerializedCar;
+  playerInCar: boolean;
   road: SerializedRoad;
   traffic: SerializedTraffic;
   director: SerializedDirector;
 }
 
 export interface WorldSerializable {
-  player: Car;
+  player: Person;
+  playerCar: Car;
   road: Road;
   traffic: TrafficManager;
   director: MusicDirector;
@@ -36,16 +41,24 @@ export interface WorldSerializable {
 export const worldSerializer: Serializer<WorldSerializable, WorldSaveData> = {
   serialize(world: WorldSerializable): WorldSaveData {
     return {
-      version: SAVE_VERSION,
+      version: WORLD_SAVE_VERSION,
       savedAt: Date.now(),
       player: world.player.serialize(),
+      playerCar: world.playerCar.serialize(),
+      playerInCar: world.player.vehicle === world.playerCar,
       road: world.road.serialize(),
       traffic: world.traffic.serialize(),
       director: world.director.serialize(),
     };
   },
   apply(world: WorldSerializable, data: WorldSaveData): void {
+    world.playerCar.applySerialized(data.playerCar);
     world.player.applySerialized(data.player);
+    if (data.playerInCar) {
+      world.player.enterCar(world.playerCar);
+    } else if (world.player.vehicle === world.playerCar) {
+      world.player.exitCar();
+    }
     world.road.loadState(data.road);
     world.traffic.loadState(data.traffic);
     world.director.loadState(data.director);
@@ -54,7 +67,7 @@ export const worldSerializer: Serializer<WorldSerializable, WorldSaveData> = {
 
 function defaultGlobalSave(): GlobalSaveData {
   return {
-    version: SAVE_VERSION,
+    version: GLOBAL_SAVE_VERSION,
     introCompleted: false,
   };
 }
@@ -64,11 +77,11 @@ export function loadGlobalSave(): GlobalSaveData {
     const raw = localStorage.getItem(GLOBAL_SAVE_KEY);
     if (!raw) return defaultGlobalSave();
     const parsed = JSON.parse(raw) as Partial<GlobalSaveData>;
-    if (parsed.version !== SAVE_VERSION) {
+    if (parsed.version !== GLOBAL_SAVE_VERSION) {
       return defaultGlobalSave();
     }
     return {
-      version: SAVE_VERSION,
+      version: GLOBAL_SAVE_VERSION,
       introCompleted: Boolean(parsed.introCompleted),
     };
   } catch {
@@ -90,7 +103,7 @@ export function updateGlobalSave(
   const next: GlobalSaveData = {
     ...loadGlobalSave(),
     ...patch,
-    version: SAVE_VERSION,
+    version: GLOBAL_SAVE_VERSION,
   };
   saveGlobalSave(next);
   return next;
@@ -102,8 +115,10 @@ export function loadWorldSave(): WorldSaveData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<WorldSaveData>;
     if (
-      parsed.version !== SAVE_VERSION ||
+      parsed.version !== WORLD_SAVE_VERSION ||
       !parsed.player ||
+      !parsed.playerCar ||
+      typeof parsed.playerInCar !== "boolean" ||
       !parsed.road ||
       !parsed.traffic ||
       !Array.isArray(parsed.traffic.npcs) ||

@@ -1,8 +1,9 @@
 import { Scene } from "kontra";
 import type { AudioManager } from "./audio";
-import { Car, PlayerController } from "./car";
+import { Car } from "./car";
 import { CollisionSystem } from "./collision";
 import { MusicDirector } from "./director";
+import { createPersonSpriteSheet, Person, PlayerController } from "./person";
 import { Road } from "./road";
 import { saveWorldSave, worldSerializer } from "./save";
 import type { WorldSaveData } from "./save";
@@ -11,9 +12,12 @@ import type { ManagedScene } from "./scene";
 import { TrafficManager } from "./traffic";
 
 const autoSaveIntervalSec = 2;
+const enterDoorRadius = 56;
+const enterCarCenterRadius = 72;
 
 export function createGameScene(
   carImage: HTMLImageElement,
+  personImage: HTMLImageElement,
   audio: AudioManager,
   savedWorld?: WorldSaveData | null,
 ): ManagedScene {
@@ -43,40 +47,87 @@ export function createGameScene(
     },
   });
 
-  const car = new Car(0, 0, new PlayerController(), carImage);
+  const personSheet = createPersonSpriteSheet(personImage);
+  const playerCar = new Car(0, 0, carImage);
+  const player = new Person({
+    x: 0,
+    y: 0,
+    controller: new PlayerController(),
+    animations: personSheet.animations,
+  });
   if (savedWorld) {
-    car.applySerialized(savedWorld.player);
+    playerCar.applySerialized(savedWorld.playerCar);
+    player.applySerialized(savedWorld.player);
+    if (savedWorld.playerInCar) {
+      player.enterCar(playerCar);
+    }
+  } else {
+    player.enterCar(playerCar);
   }
-  scene.lookAt(car);
+  scene.lookAt(player);
 
   road = new Road(16, 16, scene.camera);
   if (savedWorld) {
     road.loadState(savedWorld.road);
   }
-  scene.add(road, car);
+  scene.add(road, playerCar);
 
   const traffic = new TrafficManager(
     scene,
     road,
-    car,
+    playerCar,
     carImage,
+    personImage,
     savedWorld ? { initialState: savedWorld.traffic } : undefined,
   );
+  if (player.vehicle === null) {
+    scene.add(player);
+  }
   const collisions = new CollisionSystem();
-  const director = new MusicDirector(scene, road, car, traffic, audio);
+  const director = new MusicDirector(scene, road, player, traffic, audio);
   if (savedWorld) {
     director.loadState(savedWorld.director);
   }
 
   const persistWorld = () => {
     saveWorldSave(
-      worldSerializer.serialize({ player: car, road, traffic, director }),
+      worldSerializer.serialize({ player, playerCar, road, traffic, director }),
     );
   };
 
   const onVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
       persistWorld();
+    }
+  };
+
+  const handleVehicleIntent = (person: Person) => {
+    if (person.vehicle !== null && person.vehicleIntent === "exit") {
+      person.exitCar();
+      scene.add(person);
+    } else if (person.vehicle === null && person.vehicleIntent === "enter") {
+      let bestCar: Car | null = null;
+      let bestDist = Infinity;
+      for (const candidate of traffic.getActiveCars()) {
+        if (candidate.driver !== null) continue;
+        const door = candidate.getDriverExitPosition();
+        const doorDist = Math.hypot(door.x - person.x, door.y - person.y);
+        const centerDist = Math.hypot(
+          candidate.x - person.x,
+          candidate.y - person.y,
+        );
+        if (
+          (doorDist <= enterDoorRadius ||
+            centerDist <= enterCarCenterRadius) &&
+          doorDist < bestDist
+        ) {
+          bestDist = doorDist;
+          bestCar = candidate;
+        }
+      }
+      if (bestCar && person.enterCar(bestCar)) {
+        scene.remove(person);
+      }
     }
   };
 
@@ -87,7 +138,8 @@ export function createGameScene(
     update(dt) {
       traffic.update(dt);
       scene.update(dt);
-      collisions.resolveCars(traffic.getActiveCars(), car);
+      handleVehicleIntent(player);
+      collisions.resolveCars(traffic.getActiveCars(), playerCar);
       director.update(dt);
 
       saveTimer += dt;

@@ -1,10 +1,12 @@
-import type { Scene } from "kontra";
+import type { Scene, SpriteSheet } from "kontra";
+import { Car, type CarInput, type SerializedCar } from "./car";
 import {
-  Car,
-  type CarController,
-  type CarInput,
-  type SerializedCar,
-} from "./car";
+  createPersonSpriteSheet,
+  Person,
+  type PersonController,
+  type SerializedPerson,
+  type VehicleIntent,
+} from "./person";
 import { recolorImage } from "./pixel";
 import { hash2D, Random } from "./random";
 import type { Road } from "./road";
@@ -67,14 +69,19 @@ export interface TrafficDirective {
   gridlockLineY: number | null; // cars above this Y stop first to trigger cascading pileup
 }
 
-export interface SerializedNpc {
-  car: SerializedCar;
+export interface SerializedNpcDriver {
+  person: SerializedPerson;
   targetLane: number;
   laneOffsetX: number;
   cruiseSpeed: number;
   followDistance: number;
   reverseDuration: number;
   state: NpcState;
+}
+
+export interface SerializedNpc {
+  car: SerializedCar;
+  driver: SerializedNpcDriver | null;
 }
 
 export interface SerializedTraffic {
@@ -92,7 +99,8 @@ export interface NpcOptions {
   traffic: TrafficManager;
 }
 
-export class NpcController implements CarController {
+export class NpcController implements PersonController {
+  vehicleIntent: VehicleIntent;
   road: Road;
   traffic: TrafficManager;
   targetLane: number;
@@ -108,6 +116,7 @@ export class NpcController implements CarController {
   reverseTimer: number;
 
   constructor(options: NpcOptions) {
+    this.vehicleIntent = "none";
     this.road = options.road;
     this.traffic = options.traffic;
     this.targetLane = options.targetLane;
@@ -144,7 +153,7 @@ export class NpcController implements CarController {
     return true;
   }
 
-  getInput(car: Car, dt: number): CarInput {
+  getDrivingInput(_person: Person, car: Car, dt: number): CarInput {
     const {
       speedMultiplier,
       chaos,
@@ -430,6 +439,7 @@ export class TrafficManager {
   private player: Car;
   private npcs: Car[];
   private carSprites: HTMLCanvasElement[];
+  private personSheet: SpriteSheet;
   private random: Random;
   private buckets: Map<number, Car[]>;
   private bucketPool: Car[][];
@@ -448,6 +458,7 @@ export class TrafficManager {
     road: Road,
     player: Car,
     carImage: HTMLImageElement,
+    personImage: HTMLImageElement,
     options?: {
       maxCars?: number;
       seed?: number | string;
@@ -464,6 +475,7 @@ export class TrafficManager {
         ["#862615", dark],
       ]),
     );
+    this.personSheet = createPersonSpriteSheet(personImage);
     this.random = new Random(options?.seed ?? "traffic");
     this.buckets = new Map();
     this.bucketPool = [];
@@ -494,16 +506,26 @@ export class TrafficManager {
   serialize(): SerializedTraffic {
     const npcs: SerializedNpc[] = [];
     for (const car of this.npcs) {
-      const ctrl = car.controller as NpcController;
-      npcs.push({
-        car: car.serialize(),
-        targetLane: ctrl.targetLane,
-        laneOffsetX: Math.round(ctrl.laneOffsetX * 100) / 100,
-        cruiseSpeed: ctrl.cruiseSpeed,
-        followDistance: Math.round(ctrl.followDistance * 100) / 100,
-        reverseDuration: Math.round(ctrl.reverseDuration * 100) / 100,
-        state: ctrl.state,
-      });
+      if (car.driver && car.driver.controller instanceof NpcController) {
+        const ctrl = car.driver.controller;
+        npcs.push({
+          car: car.serialize(),
+          driver: {
+            person: car.driver.serialize(),
+            targetLane: ctrl.targetLane,
+            laneOffsetX: Math.round(ctrl.laneOffsetX * 100) / 100,
+            cruiseSpeed: ctrl.cruiseSpeed,
+            followDistance: Math.round(ctrl.followDistance * 100) / 100,
+            reverseDuration: Math.round(ctrl.reverseDuration * 100) / 100,
+            state: ctrl.state,
+          },
+        });
+      } else {
+        npcs.push({
+          car: car.serialize(),
+          driver: null,
+        });
+      }
     }
     return { npcs };
   }
@@ -515,18 +537,6 @@ export class TrafficManager {
     this.npcs.length = 0;
 
     for (const entry of data.npcs) {
-      const controller = new NpcController({
-        targetLane: entry.targetLane,
-        laneOffsetX: entry.laneOffsetX,
-        cruiseSpeed: entry.cruiseSpeed,
-        followDistance: entry.followDistance,
-        reverseDuration: entry.reverseDuration,
-        laneChangeCooldown: this.random.range(0.8, 2.2),
-        road: this.road,
-        traffic: this,
-      });
-      controller.state = entry.state;
-
       const paletteIndex =
         ((entry.car.paletteIndex | 0) % this.carSprites.length +
           this.carSprites.length) %
@@ -534,11 +544,34 @@ export class TrafficManager {
       const car = new Car(
         entry.car.x,
         entry.car.y,
-        controller,
         this.carSprites[paletteIndex],
         paletteIndex,
       );
       car.applySerialized({ ...entry.car, paletteIndex });
+
+      if (entry.driver) {
+        const controller = new NpcController({
+          targetLane: entry.driver.targetLane,
+          laneOffsetX: entry.driver.laneOffsetX,
+          cruiseSpeed: entry.driver.cruiseSpeed,
+          followDistance: entry.driver.followDistance,
+          reverseDuration: entry.driver.reverseDuration,
+          laneChangeCooldown: this.random.range(0.8, 2.2),
+          road: this.road,
+          traffic: this,
+        });
+        controller.state = entry.driver.state;
+
+        const driver = new Person({
+          x: entry.driver.person.x,
+          y: entry.driver.person.y,
+          controller,
+          animations: this.personSheet.animations,
+        });
+        driver.applySerialized(entry.driver.person);
+        driver.enterCar(car);
+      }
+
       this.npcs.push(car);
       this.scene.add(car);
     }
@@ -686,7 +719,6 @@ export class TrafficManager {
         const car = new Car(
           laneX,
           slotY,
-          controller,
           this.carSprites[paletteIndex],
           paletteIndex,
         );
@@ -694,6 +726,14 @@ export class TrafficManager {
         const headingJitter = (this.random.next() * 2 - 1) * 0.035;
         car.car_rotation = headingJitter;
         car.rotation = headingJitter;
+
+        const driver = new Person({
+          x: laneX,
+          y: slotY,
+          controller,
+          animations: this.personSheet.animations,
+        });
+        driver.enterCar(car);
 
         this.registerSpawnedCar(car, bounds);
         spawned++;
@@ -902,7 +942,6 @@ export class TrafficManager {
     const car = new Car(
       spawnX,
       spawnY,
-      controller,
       this.carSprites[paletteIndex],
       paletteIndex,
     );
@@ -914,6 +953,14 @@ export class TrafficManager {
     car.car_velocity = startStopped
       ? 0
       : cruiseSpeed * this.directive.speedMultiplier * 0.8;
+
+    const driver = new Person({
+      x: spawnX,
+      y: spawnY,
+      controller,
+      animations: this.personSheet.animations,
+    });
+    driver.enterCar(car);
 
     this.registerSpawnedCar(car, this.getCameraBounds());
     return true;

@@ -1,6 +1,6 @@
 import type { Scene } from "kontra";
 import type { AudioManager } from "./audio";
-import type { Car } from "./car";
+import type { Person } from "./person";
 import { createMusicSync, shchedryk } from "./musicSync";
 import type { MusicSync } from "./musicSync";
 import { smoothstep } from "./pixel";
@@ -8,6 +8,9 @@ import type { MergeCascadeInfo, Road } from "./road";
 import type { TrafficManager } from "./traffic";
 
 const stompScales = [0.8, 0.68, 0.58, 0.5, 0.43, 0.37, 0.33, 0.3] as const;
+const drivingZoomScale = 1;
+const personZoomScale = 2;
+const modeZoomSpeed = 6;
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -27,7 +30,7 @@ export interface SerializedDirector {
 export class MusicDirector {
   private readonly scene: Scene;
   private readonly road: Road;
-  private readonly player: Car;
+  private readonly player: Person;
   private readonly traffic: TrafficManager;
   private readonly audio: AudioManager;
   private readonly sync: MusicSync;
@@ -55,7 +58,7 @@ export class MusicDirector {
   constructor(
     scene: Scene,
     road: Road,
-    player: Car,
+    player: Person,
     traffic: TrafficManager,
     audio: AudioManager,
   ) {
@@ -68,8 +71,14 @@ export class MusicDirector {
 
     this.camX = player.x;
     this.camY = player.y;
+    this.camScale = this.getFollowZoomScale();
     this.targetCamX = player.x;
     this.targetCamY = player.y;
+    this.targetCamScale = this.camScale;
+  }
+
+  private getFollowZoomScale(): number {
+    return this.player.vehicle === null ? personZoomScale : drivingZoomScale;
   }
 
   serialize(): SerializedDirector {
@@ -106,6 +115,9 @@ export class MusicDirector {
       this.codaStartX = 0;
       this.codaStartY = this.player.y;
       this.codaStartScale = 0.44;
+      if (data.musicTime >= 149.8) {
+        this.camScale = this.getFollowZoomScale();
+      }
     } else if (data.showcaseTriggered || data.musicTime >= 99.033) {
       this.cameraMode = "showcase";
       this.targetCamX = 0;
@@ -115,7 +127,7 @@ export class MusicDirector {
       this.cameraMode = "follow";
       this.camX = this.player.x;
       this.camY = this.player.y;
-      this.camScale = 1;
+      this.camScale = this.getFollowZoomScale();
     }
   }
 
@@ -319,10 +331,15 @@ export class MusicDirector {
     }
 
     // Update camera state
+    const desiredFollowScale = this.getFollowZoomScale();
     if (this.cameraMode === "follow") {
       this.camX = this.player.x;
       this.camY = this.player.y;
-      this.camScale = 1;
+      const zoomRate = 1 - Math.exp(-modeZoomSpeed * dt);
+      this.camScale += (desiredFollowScale - this.camScale) * zoomRate;
+      if (Math.abs(desiredFollowScale - this.camScale) < 0.002) {
+        this.camScale = desiredFollowScale;
+      }
     } else if (this.cameraMode === "showcase") {
       const followRate = 1 - Math.exp(-8 * dt);
       this.camX += (this.targetCamX - this.camX) * followRate;
@@ -333,13 +350,17 @@ export class MusicDirector {
       if (t >= 149.8) {
         this.camX = this.player.x;
         this.camY = this.player.y;
-        this.camScale = 1;
+        const zoomRate = 1 - Math.exp(-modeZoomSpeed * dt);
+        this.camScale += (desiredFollowScale - this.camScale) * zoomRate;
+        if (Math.abs(desiredFollowScale - this.camScale) < 0.002) {
+          this.camScale = desiredFollowScale;
+        }
       } else {
         const p = smoothstep(clamp01((t - 135.033) / 14.5));
         this.camX = this.codaStartX + (this.player.x - this.codaStartX) * p;
         this.camY = this.codaStartY + (this.player.y - this.codaStartY) * p;
         this.camScale =
-          this.codaStartScale + (1.0 - this.codaStartScale) * p;
+          this.codaStartScale + (desiredFollowScale - this.codaStartScale) * p;
       }
     }
 
