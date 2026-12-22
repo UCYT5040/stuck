@@ -45,6 +45,13 @@ export interface MergeCascadeInfo {
   funnelEndY: number;
 }
 
+export interface SerializedRoad {
+  leftLanes: number;
+  rightLanes: number;
+  seed: number;
+  merges: { chunk: number; fromLeft: boolean }[];
+}
+
 interface CachedChunk {
   surface: PixelSurface;
   worldX: number;
@@ -83,6 +90,29 @@ export class Road extends GameObjectClass {
 
   clearCache(): void {
     this.chunkCache.clear();
+  }
+
+  serialize(): SerializedRoad {
+    return {
+      leftLanes: this.leftLanes,
+      rightLanes: this.rightLanes,
+      seed: this.seed,
+      merges: this.merges.map((m) => ({
+        chunk: m.chunk,
+        fromLeft: m.fromLeft,
+      })),
+    };
+  }
+
+  loadState(data: SerializedRoad): void {
+    this.leftLanes = data.leftLanes;
+    this.rightLanes = data.rightLanes;
+    this.seed = data.seed;
+    this.merges = data.merges.map((m) => ({
+      chunk: m.chunk,
+      fromLeft: m.fromLeft,
+    }));
+    this.clearCache();
   }
 
   getLaneCenterX(lane: number): number {

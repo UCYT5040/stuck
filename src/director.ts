@@ -15,6 +15,15 @@ function clamp01(v: number): number {
 
 type CameraMode = "follow" | "showcase" | "zoom_in";
 
+export interface SerializedDirector {
+  musicTime: number;
+  breakdownTriggered: boolean;
+  showcaseTriggered: boolean;
+  codaTriggered: boolean;
+  gridlockLineY: number | null;
+  cascade: MergeCascadeInfo | null;
+}
+
 export class MusicDirector {
   private readonly scene: Scene;
   private readonly road: Road;
@@ -62,6 +71,55 @@ export class MusicDirector {
     this.targetCamX = player.x;
     this.targetCamY = player.y;
   }
+
+  serialize(): SerializedDirector {
+    const musicTime =
+      this.audio.getCurrentTrack() === "main"
+        ? this.audio.getMusicTime()
+        : this.lastMusicTime;
+    return {
+      musicTime: Math.round(musicTime * 1000) / 1000,
+      breakdownTriggered: this.breakdownTriggered,
+      showcaseTriggered: this.showcaseTriggered,
+      codaTriggered: this.codaTriggered,
+      gridlockLineY: this.gridlockLineY,
+      cascade: this.cascade ? { ...this.cascade } : null,
+    };
+  }
+
+  loadState(data: SerializedDirector): void {
+    this.lastMusicTime = data.musicTime;
+    this.breakdownTriggered = data.breakdownTriggered;
+    this.showcaseTriggered = data.showcaseTriggered;
+    this.codaTriggered = data.codaTriggered;
+    this.gridlockLineY = data.gridlockLineY;
+    this.cascade = data.cascade ? { ...data.cascade } : null;
+    this.sync.reset(data.musicTime);
+
+    this.showcaseOriginY = this.player.y;
+    this.funnelTopY = this.cascade
+      ? this.cascade.funnelEndY - 300
+      : this.player.y - 8200;
+
+    if (data.codaTriggered || data.musicTime >= 135.033) {
+      this.cameraMode = "zoom_in";
+      this.codaStartX = 0;
+      this.codaStartY = this.player.y;
+      this.codaStartScale = 0.44;
+    } else if (data.showcaseTriggered || data.musicTime >= 99.033) {
+      this.cameraMode = "showcase";
+      this.targetCamX = 0;
+      this.targetCamY = this.player.y;
+      this.targetCamScale = 0.3;
+    } else {
+      this.cameraMode = "follow";
+      this.camX = this.player.x;
+      this.camY = this.player.y;
+      this.camScale = 1;
+    }
+  }
+
+  private lastMusicTime = 0;
 
   private enterBreakdown(): void {
     if (this.breakdownTriggered) return;
@@ -111,7 +169,10 @@ export class MusicDirector {
 
   update(dt: number): void {
     const t =
-      this.audio.getCurrentTrack() === "main" ? this.audio.getMusicTime() : 0;
+      this.audio.getCurrentTrack() === "main"
+        ? this.audio.getMusicTime()
+        : this.lastMusicTime;
+    this.lastMusicTime = t;
 
     this.sync.update(t, {
       onSectionChange: (section) => {

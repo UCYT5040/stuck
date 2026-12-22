@@ -4,13 +4,18 @@ import { Car, PlayerController } from "./car";
 import { CollisionSystem } from "./collision";
 import { MusicDirector } from "./director";
 import { Road } from "./road";
+import { saveWorldSave, worldSerializer } from "./save";
+import type { WorldSaveData } from "./save";
 import { syncSceneCamera } from "./scene";
 import type { ManagedScene } from "./scene";
 import { TrafficManager } from "./traffic";
 
+const autoSaveIntervalSec = 2;
+
 export function createGameScene(
   carImage: HTMLImageElement,
   audio: AudioManager,
+  savedWorld?: WorldSaveData | null,
 ): ManagedScene {
   let road: Road | null = null;
   const scene = Scene({
@@ -39,22 +44,57 @@ export function createGameScene(
   });
 
   const car = new Car(0, 0, new PlayerController(), carImage);
+  if (savedWorld) {
+    car.applySerialized(savedWorld.player);
+  }
   scene.lookAt(car);
 
   road = new Road(16, 16, scene.camera);
+  if (savedWorld) {
+    road.loadState(savedWorld.road);
+  }
   scene.add(road, car);
 
-  const traffic = new TrafficManager(scene, road, car, carImage);
+  const traffic = new TrafficManager(
+    scene,
+    road,
+    car,
+    carImage,
+    savedWorld ? { initialState: savedWorld.traffic } : undefined,
+  );
   const collisions = new CollisionSystem();
   const director = new MusicDirector(scene, road, car, traffic, audio);
+  if (savedWorld) {
+    director.loadState(savedWorld.director);
+  }
+
+  const persistWorld = () => {
+    saveWorldSave(
+      worldSerializer.serialize({ player: car, road, traffic, director }),
+    );
+  };
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden") {
+      persistWorld();
+    }
+  };
+
+  let saveTimer = 0;
 
   return {
     scene,
     update(dt) {
       traffic.update(dt);
       scene.update(dt);
-      collisions.resolveCars(traffic.getAllCars(), car);
+      collisions.resolveCars(traffic.getActiveCars(), car);
       director.update(dt);
+
+      saveTimer += dt;
+      if (saveTimer >= autoSaveIntervalSec) {
+        saveTimer = 0;
+        persistWorld();
+      }
     },
     render() {
       scene.context.imageSmoothingEnabled = false;
@@ -64,9 +104,19 @@ export function createGameScene(
       syncSceneCamera(scene, width, height, false);
     },
     onEnter() {
+      window.addEventListener("pagehide", persistWorld);
+      document.addEventListener("visibilitychange", onVisibilityChange);
       if (!audio.isPlaying("main")) {
-        audio.playMusic("main", { loop: false });
+        audio.playMusic("main", {
+          loop: false,
+          offsetSec: savedWorld?.director.musicTime ?? 0,
+        });
       }
+    },
+    onExit() {
+      persistWorld();
+      window.removeEventListener("pagehide", persistWorld);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     },
   };
 }

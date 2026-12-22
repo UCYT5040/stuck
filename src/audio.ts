@@ -1,5 +1,6 @@
 export interface PlayMusicOptions {
   loop?: boolean;
+  offsetSec?: number;
 }
 
 export interface PlaySfxOptions {
@@ -10,6 +11,7 @@ export interface PlaySfxOptions {
 interface PendingPlay {
   name: string;
   loop: boolean;
+  offsetSec: number;
 }
 
 interface PendingTransition {
@@ -104,10 +106,10 @@ export class AudioManager {
     if (ctx.state === "running") {
       this.removeUnlockListeners();
       if (this.pendingPlay && !this.transitionRequested) {
-        const { name, loop } = this.pendingPlay;
+        const { name, loop, offsetSec } = this.pendingPlay;
         if (this.buffers.has(name)) {
           this.pendingPlay = null;
-          this.startMusicNow(name, loop);
+          this.startMusicNow(name, loop, undefined, offsetSec);
         }
       }
     }
@@ -142,9 +144,9 @@ export class AudioManager {
         ctx.state === "running" &&
         !this.transitionRequested
       ) {
-        const { loop } = this.pendingPlay;
+        const { loop, offsetSec } = this.pendingPlay;
         this.pendingPlay = null;
-        this.startMusicNow(name, loop);
+        this.startMusicNow(name, loop, undefined, offsetSec);
       }
 
       return buffer;
@@ -223,6 +225,7 @@ export class AudioManager {
     name: string,
     loop: boolean,
     startTime?: number,
+    offsetSec = 0,
   ): AudioBufferSourceNode | null {
     const buffer = this.buffers.get(name);
     if (!buffer) {
@@ -237,12 +240,17 @@ export class AudioManager {
     source.loop = loop;
     source.connect(this.musicGain!);
 
+    const offset =
+      loop && buffer.duration > 0
+        ? ((offsetSec % buffer.duration) + buffer.duration) % buffer.duration
+        : Math.max(0, Math.min(buffer.duration, offsetSec));
+
     const when = startTime ?? ctx.currentTime;
-    source.start(when);
+    source.start(when, offset);
 
     this.currentTrack = name;
     this.currentSource = source;
-    this.currentStartTime = when;
+    this.currentStartTime = when - offset;
     this.currentDuration = buffer.duration;
     this.currentLoop = loop;
     return source;
@@ -267,7 +275,7 @@ export class AudioManager {
   getMusicTime(): number {
     this.syncTransition();
     if (!this.currentSource || !this.ctx) {
-      return 0;
+      return this.pendingPlay?.offsetSec ?? 0;
     }
     const elapsed = Math.max(0, this.ctx.currentTime - this.currentStartTime);
     if (this.currentLoop && this.currentDuration > 0) {
@@ -278,6 +286,7 @@ export class AudioManager {
 
   playMusic(name: string, options?: PlayMusicOptions): void {
     const loop = options?.loop ?? true;
+    const offsetSec = options?.offsetSec ?? 0;
 
     if (this.pendingTransition) {
       stopAndDisconnect(this.pendingTransition.nextSource);
@@ -297,9 +306,9 @@ export class AudioManager {
     const ctx = this.ensureContext();
     if (this.buffers.has(name) && ctx.state === "running") {
       this.pendingPlay = null;
-      this.startMusicNow(name, loop);
+      this.startMusicNow(name, loop, undefined, offsetSec);
     } else {
-      this.pendingPlay = { name, loop };
+      this.pendingPlay = { name, loop, offsetSec };
     }
   }
 

@@ -10,6 +10,17 @@ export interface CarController {
   getInput(car: Car, dt: number): CarInput;
 }
 
+export interface SerializedCar {
+  x: number;
+  y: number;
+  car_velocity: number;
+  car_rotation: number;
+  health: number;
+  maxHealth: number;
+  paletteIndex: number;
+  name?: string;
+}
+
 export const carCapsuleRadius = 16;
 export const carCapsuleRearFwd = 5;
 export const carCapsuleFrontFwd = 30;
@@ -43,6 +54,9 @@ export class Car extends SpriteClass {
   pivotLocalFwd: number;
   maxHealth: number;
   health: number;
+  paletteIndex: number;
+  name?: string;
+  active: boolean;
   private damageCooldown: number;
 
   constructor(
@@ -50,6 +64,7 @@ export class Car extends SpriteClass {
     y: number,
     controller: CarController,
     image: HTMLImageElement | HTMLCanvasElement,
+    paletteIndex = 0,
   ) {
     super({
       x,
@@ -72,6 +87,41 @@ export class Car extends SpriteClass {
     this.pivotLocalFwd = rearAxleFwd;
     this.maxHealth = 100;
     this.health = 100;
+    this.paletteIndex = paletteIndex;
+    this.active = true;
+    this.damageCooldown = 0;
+  }
+
+  serialize(): SerializedCar {
+    const data: SerializedCar = {
+      x: Math.round(this.x * 100) / 100,
+      y: Math.round(this.y * 100) / 100,
+      car_velocity: Math.round(this.car_velocity * 100) / 100,
+      car_rotation: Math.round(this.car_rotation * 10000) / 10000,
+      health: Math.round(this.health * 100) / 100,
+      maxHealth: this.maxHealth,
+      paletteIndex: this.paletteIndex,
+    };
+    if (this.name !== undefined) {
+      data.name = this.name;
+    }
+    return data;
+  }
+
+  applySerialized(data: SerializedCar): void {
+    this.x = data.x;
+    this.y = data.y;
+    this.car_velocity = data.car_velocity;
+    this.car_rotation = data.car_rotation;
+    this.rotation =
+      Math.round(data.car_rotation / rotationIncrement) * rotationIncrement;
+    this.maxHealth = data.maxHealth;
+    this.health = data.health;
+    this.paletteIndex = data.paletteIndex;
+    this.name = data.name;
+    this.slideX = 0;
+    this.slideY = 0;
+    this.angularVelocity = 0;
     this.damageCooldown = 0;
   }
 
@@ -238,6 +288,7 @@ export class Car extends SpriteClass {
   }
 
   update(dt = 1 / 60) {
+    if (!this.active) return;
     const input = this.controller.getInput(this, dt);
     this.move(input, dt);
   }
