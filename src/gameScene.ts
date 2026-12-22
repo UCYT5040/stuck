@@ -1,4 +1,5 @@
 import { Scene } from "kontra";
+import type { Assets } from "./assets";
 import type { AudioManager } from "./audio";
 import { Car } from "./car";
 import { CollisionSystem } from "./collision";
@@ -16,11 +17,16 @@ const enterDoorRadius = 56;
 const enterCarCenterRadius = 72;
 
 export function createGameScene(
-  carImage: HTMLImageElement,
-  personImage: HTMLImageElement,
+  assets: Assets,
   audio: AudioManager,
   savedWorld?: WorldSaveData | null,
 ): ManagedScene {
+  const carImage = assets.images.car;
+  const personImage = assets.images.person;
+  if (!carImage || !personImage) {
+    throw new Error("Game images must be loaded before creating game scene");
+  }
+
   let road: Road | null = null;
   const scene = Scene({
     id: "game",

@@ -1,8 +1,5 @@
-import { GameLoop, init, initKeys, load } from "kontra";
-import carImageURL from "./assets/car.png";
-import personImageURL from "./assets/person_td.png";
-import mainMusicURL from "./assets/music/shchedryk.wav";
-import introMusicURL from "./assets/music/shchedryk_intro_loop.wav";
+import { GameLoop, init, initKeys } from "kontra";
+import { Assets } from "./assets";
 import { audio } from "./audio";
 import { createGameScene } from "./gameScene";
 import { createIntroScene } from "./intro";
@@ -46,33 +43,32 @@ resize();
 
 async function main() {
   const globalSave = loadGlobalSave();
+  const isIntro = !globalSave.introCompleted;
+  const assets = new Assets();
 
-  if (globalSave.introCompleted) {
-    const [[carImage, personImage]] = (await Promise.all([
-      load(carImageURL, personImageURL) as Promise<
-        [HTMLImageElement, HTMLImageElement]
-      >,
-      audio.loadTrack("main", mainMusicURL),
-    ])) as [[HTMLImageElement, HTMLImageElement], AudioBuffer];
+  await assets.loadASAP(isIntro);
+  const lazyLoad = assets.loadLazy(isIntro);
+  void lazyLoad.catch((err) => {
+    console.error("Failed to lazy-load game assets:", err);
+  });
 
-    const savedWorld = loadWorldSave();
-    setScene(createGameScene(carImage, personImage, audio, savedWorld));
-  } else {
-    const [[carImage, personImage]] = (await Promise.all([
-      load(carImageURL, personImageURL) as Promise<
-        [HTMLImageElement, HTMLImageElement]
-      >,
-      audio.loadTrack("intro", introMusicURL),
-    ])) as [[HTMLImageElement, HTMLImageElement], AudioBuffer];
-
-    void audio.loadTrack("main", mainMusicURL);
-
+  if (isIntro) {
     setScene(
       createIntroScene(audio, () => {
-        updateGlobalSave({ introCompleted: true });
-        setScene(createGameScene(carImage, personImage, audio, null));
+        void lazyLoad
+          .catch(() => assets.loadASAP(false))
+          .then(() => {
+            updateGlobalSave({ introCompleted: true });
+            setScene(createGameScene(assets, audio, null));
+          })
+          .catch((err) => {
+            console.error("Failed to load game assets:", err);
+          });
       }),
     );
+  } else {
+    const savedWorld = loadWorldSave();
+    setScene(createGameScene(assets, audio, savedWorld));
   }
 
   const loop = GameLoop({
