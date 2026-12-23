@@ -1,4 +1,4 @@
-import { GameLoop, init, initKeys } from "kontra";
+import { GameLoop, init, initKeys, initPointer } from "kontra";
 import { Assets } from "./assets";
 import { audio } from "./audio";
 import { createGameScene } from "./gameScene";
@@ -21,6 +21,7 @@ import type { ManagedScene } from "./scene";
 
 const { canvas } = init("game");
 initKeys();
+initPointer();
 
 let activeScene: ManagedScene | null = null;
 

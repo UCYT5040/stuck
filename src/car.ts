@@ -17,6 +17,23 @@ export interface SerializedCar {
   paletteIndex: number;
 }
 
+export const carPalettes: ReadonlyArray<readonly [light: string, dark: string]> =
+  [
+    ["#b7442f", "#862615"], // red
+    ["#3b7dd8", "#244e8a"], // blue
+    ["#4aa35a", "#2c6b37"], // green
+    ["#e0b83a", "#9c7a1a"], // yellow
+    ["#cfd4dc", "#8c94a0"], // silver/white
+    ["#d97832", "#914817"], // orange
+    ["#8a56c2", "#553180"], // purple
+  ];
+
+export function getCarColor(paletteIndex: number): string {
+  const len = carPalettes.length;
+  const idx = ((Math.trunc(paletteIndex) % len) + len) % len;
+  return carPalettes[idx][0];
+}
+
 export const carCapsuleRadius = 16;
 export const carCapsuleRearFwd = 5;
 export const carCapsuleFrontFwd = 30;

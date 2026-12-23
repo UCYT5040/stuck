@@ -1,5 +1,5 @@
 import type { Scene, SpriteSheet } from "kontra";
-import { Car, type CarInput, type SerializedCar } from "./car";
+import { Car, carPalettes, type CarInput, type SerializedCar } from "./car";
 import {
   createPersonSpriteSheet,
   Person,
@@ -10,16 +10,6 @@ import {
 import { recolorImage } from "./pixel";
 import { hash2D, Random } from "./random";
 import type { Road } from "./road";
-
-const carPalettes: ReadonlyArray<readonly [string, string]> = [
-  ["#b7442f", "#862615"], // red
-  ["#3b7dd8", "#244e8a"], // blue
-  ["#4aa35a", "#2c6b37"], // green
-  ["#e0b83a", "#9c7a1a"], // yellow
-  ["#cfd4dc", "#8c94a0"], // silver/white
-  ["#d97832", "#914817"], // orange
-  ["#8a56c2", "#553180"], // purple
-];
 
 const lookaheadDist = 140;
 const angleDeadzone = Math.PI / 72; // 2.5 deg

@@ -1,5 +1,7 @@
+import appsImageURL from "./assets/apps.png";
 import carImageURL from "./assets/car.png";
 import personImageURL from "./assets/person_td.png";
+import phoneImageURL from "./assets/phone.png";
 import mainMusicURL from "./assets/music/shchedryk.wav";
 import introMusicURL from "./assets/music/shchedryk_intro_loop.wav";
 import { audio } from "./audio";
@@ -8,6 +10,8 @@ import { load } from "kontra";
 export interface Images {
   car?: HTMLImageElement;
   person?: HTMLImageElement;
+  phone?: HTMLImageElement;
+  apps?: HTMLImageElement;
 }
 
 export interface AssetsRegistry {
@@ -20,8 +24,9 @@ export interface AssetsRegistry {
 
 export class Assets implements AssetsRegistry {
   audio = { intro: false, main: false };
-  images = { car: undefined, person: undefined } as Images;
+  images: Images = {};
   private gameAssetsPromise: Promise<void> | null = null;
+  private phoneAssetsPromise: Promise<void> | null = null;
 
   private loadGameAssets(): Promise<void> {
     if (this.gameAssetsPromise) {
@@ -48,6 +53,28 @@ export class Assets implements AssetsRegistry {
     return this.gameAssetsPromise;
   }
 
+  private loadPhoneAssets(): Promise<void> {
+    if (this.phoneAssetsPromise) {
+      return this.phoneAssetsPromise;
+    }
+
+    this.phoneAssetsPromise = (async () => {
+      try {
+        const [phoneImage, appsImage] = (await load(
+          phoneImageURL,
+          appsImageURL,
+        )) as [HTMLImageElement, HTMLImageElement];
+        this.images.phone = phoneImage;
+        this.images.apps = appsImage;
+      } catch (err) {
+        this.phoneAssetsPromise = null;
+        throw err;
+      }
+    })();
+
+    return this.phoneAssetsPromise;
+  }
+
   /* Whatever we ABSOLUTELY need to display this scene */
   async loadASAP(isIntro: boolean): Promise<void> {
     if (isIntro) {
@@ -63,8 +90,9 @@ export class Assets implements AssetsRegistry {
   /* This stuff can wait */
   async loadLazy(isIntro: boolean): Promise<void> {
     if (isIntro) {
-      await this.loadGameAssets();
+      await Promise.all([this.loadGameAssets(), this.loadPhoneAssets()]);
+    } else {
+      await this.loadPhoneAssets();
     }
-    // Nothing lazy is needed at the moment
   }
 }

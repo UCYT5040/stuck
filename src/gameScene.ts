@@ -5,6 +5,7 @@ import { Car } from "./car";
 import { CollisionSystem } from "./collision";
 import { MusicDirector } from "./director";
 import { createPersonSpriteSheet, Person, PlayerController } from "./person";
+import { Phone } from "./phone";
 import { Road } from "./road";
 import { saveWorldSave, worldSerializer } from "./save";
 import type { WorldSaveData } from "./save";
@@ -123,8 +124,7 @@ export function createGameScene(
           candidate.y - person.y,
         );
         if (
-          (doorDist <= enterDoorRadius ||
-            centerDist <= enterCarCenterRadius) &&
+          (doorDist <= enterDoorRadius || centerDist <= enterCarCenterRadius) &&
           doorDist < bestDist
         ) {
           bestDist = doorDist;
@@ -138,7 +138,30 @@ export function createGameScene(
   };
 
   const activePersons: Person[] = [player];
+  const phone = new Phone(
+    assets,
+    scene.context?.canvas.width ?? window.innerWidth,
+    scene.context?.canvas.height ?? window.innerHeight,
+    {
+      player: player,
+      playerCar: playerCar,
+      road: road,
+      traffic: traffic,
+    },
+  );
   let saveTimer = 0;
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      if (!e.repeat) {
+        phone.toggle();
+      }
+    } else if (e.key === "Escape" && phone.open) {
+      e.preventDefault();
+      phone.close();
+    }
+  };
 
   return {
     scene,
@@ -149,6 +172,7 @@ export function createGameScene(
       collisions.resolveCars(traffic.getActiveCars(), playerCar);
       collisions.resolvePersonsAgainstCars(activePersons);
       director.update(dt);
+      phone.update(dt);
 
       saveTimer += dt;
       if (saveTimer >= autoSaveIntervalSec) {
@@ -159,11 +183,14 @@ export function createGameScene(
     render() {
       scene.context.imageSmoothingEnabled = false;
       scene.render();
+      phone.render();
     },
     onResize(width, height) {
       syncSceneCamera(scene, width, height, false);
+      phone.onResize(width, height);
     },
     onEnter() {
+      window.addEventListener("keydown", onKeyDown);
       window.addEventListener("pagehide", persistWorld);
       document.addEventListener("visibilitychange", onVisibilityChange);
       if (!audio.isPlaying("main")) {
@@ -175,6 +202,8 @@ export function createGameScene(
     },
     onExit() {
       persistWorld();
+      phone.destroy();
+      window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pagehide", persistWorld);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     },
