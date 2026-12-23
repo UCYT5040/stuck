@@ -5,7 +5,7 @@ import phoneImageURL from "./assets/phone.png";
 import mainMusicURL from "./assets/music/shchedryk.wav";
 import introMusicURL from "./assets/music/shchedryk_intro_loop.wav";
 import { audio } from "./audio";
-import { load } from "kontra";
+import { loadImage } from "kontra";
 
 export interface Images {
   car?: HTMLImageElement;
@@ -35,12 +35,11 @@ export class Assets implements AssetsRegistry {
 
     this.gameAssetsPromise = (async () => {
       try {
-        const [[carImage, personImage]] = (await Promise.all([
-          load(carImageURL, personImageURL) as Promise<
-            [HTMLImageElement, HTMLImageElement]
-          >,
+        const [carImage, personImage] = await Promise.all([
+          loadImage(carImageURL),
+          loadImage(personImageURL),
           audio.loadTrack("main", mainMusicURL),
-        ])) as [[HTMLImageElement, HTMLImageElement], AudioBuffer];
+        ]);
         this.images.car = carImage;
         this.images.person = personImage;
         this.audio.main = true;
@@ -60,10 +59,10 @@ export class Assets implements AssetsRegistry {
 
     this.phoneAssetsPromise = (async () => {
       try {
-        const [phoneImage, appsImage] = (await load(
-          phoneImageURL,
-          appsImageURL,
-        )) as [HTMLImageElement, HTMLImageElement];
+        const [phoneImage, appsImage] = await Promise.all([
+          loadImage(phoneImageURL),
+          loadImage(appsImageURL),
+        ]);
         this.images.phone = phoneImage;
         this.images.apps = appsImage;
       } catch (err) {
