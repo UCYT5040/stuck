@@ -3,6 +3,7 @@ import { Assets } from "./assets";
 import { audio } from "./audio";
 import { createGameScene } from "./gameScene";
 import { createIntroScene } from "./intro";
+import { createLoadingScene } from "./loadingScene";
 import {
   clearAllSaves,
   clearWorldSave,
@@ -46,31 +47,29 @@ async function main() {
   const globalSave = loadGlobalSave();
   const isIntro = !globalSave.introCompleted;
   const assets = new Assets();
+  let lazyLoad: Promise<void> | null = null;
 
-  await assets.loadASAP(isIntro);
-  const lazyLoad = assets.loadLazy(isIntro);
-  void lazyLoad.catch((err) => {
-    console.error("Failed to lazy-load game assets:", err);
+  const loadingScene = createLoadingScene(audio, () => {
+    if (isIntro) {
+      setScene(
+        createIntroScene(audio, () => {
+          const pending = lazyLoad ?? assets.loadLazy(true);
+          void pending
+            .catch(() => assets.loadASAP(false))
+            .then(() => {
+              updateGlobalSave({ introCompleted: true });
+              setScene(createGameScene(assets, audio, null));
+            })
+            .catch((err) => {
+              console.error("Failed to load game assets:", err);
+            });
+        }),
+      );
+    } else {
+      const savedWorld = loadWorldSave();
+      setScene(createGameScene(assets, audio, savedWorld));
+    }
   });
-
-  if (isIntro) {
-    setScene(
-      createIntroScene(audio, () => {
-        void lazyLoad
-          .catch(() => assets.loadASAP(false))
-          .then(() => {
-            updateGlobalSave({ introCompleted: true });
-            setScene(createGameScene(assets, audio, null));
-          })
-          .catch((err) => {
-            console.error("Failed to load game assets:", err);
-          });
-      }),
-    );
-  } else {
-    const savedWorld = loadWorldSave();
-    setScene(createGameScene(assets, audio, savedWorld));
-  }
 
   const loop = GameLoop({
     update(dt) {
@@ -82,7 +81,20 @@ async function main() {
     },
   });
 
+  setScene(loadingScene);
   loop.start();
+
+  try {
+    await assets.loadASAP(isIntro);
+    lazyLoad = assets.loadLazy(isIntro);
+    void lazyLoad.catch((err) => {
+      console.error("Failed to lazy-load game assets:", err);
+    });
+    loadingScene.setReady();
+  } catch (err) {
+    console.error("Failed to load required assets:", err);
+    loadingScene.setError("Failed to load assets.");
+  }
 }
 
 main();
